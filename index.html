@@ -1,0 +1,2876 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>方块纪元 VoxelCraft — 高画质3D体素沙盒世界</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0b1120;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: #f8fafc;
+    }
+
+    #game-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    #game-container canvas,
+    #touch-controls button {
+      touch-action: none;
+    }
+
+    #game-container:active {
+      cursor: grabbing;
+    }
+
+    #game-container.fps-mode {
+      cursor: crosshair;
+    }
+
+    .glass {
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+    }
+
+    .glass-light {
+      background: rgba(30, 41, 59, 0.68);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+
+    .hotbar-slot {
+      transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    .hotbar-slot.active {
+      transform: translateY(-4px) scale(1.06);
+      border-color: #38bdf8;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.45), 0 8px 18px rgba(0, 0, 0, 0.45);
+      background: rgba(56, 189, 248, 0.22);
+    }
+
+    .choice-card {
+      transition: transform 0.18s ease, border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .choice-card:hover {
+      transform: translateY(-2px);
+      border-color: rgba(255, 255, 255, 0.35);
+    }
+
+    .choice-card.selected {
+      border-color: #38bdf8;
+      background: rgba(14, 165, 233, 0.2);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35), 0 8px 20px rgba(2, 132, 199, 0.25);
+    }
+
+    #crosshair {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      width: 20px;
+      height: 20px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 25;
+      display: none;
+    }
+
+    #crosshair::before,
+    #crosshair::after {
+      content: '';
+      position: absolute;
+      background: rgba(255, 255, 255, 0.9);
+      box-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
+    }
+
+    #crosshair::before {
+      left: 9px;
+      top: 2px;
+      width: 2px;
+      height: 16px;
+    }
+
+    #crosshair::after {
+      top: 9px;
+      left: 2px;
+      width: 16px;
+      height: 2px;
+    }
+
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.4);
+      border-radius: 999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.45);
+      border-radius: 999px;
+    }
+
+    @keyframes toastIn {
+      from { opacity: 0; transform: translate(-50%, 10px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+    .toast-anim {
+      animation: toastIn 0.22s ease forwards;
+    }
+  </style>
+</head>
+<body>
+  <!-- 3D Viewport -->
+  <div id="game-container"></div>
+
+  <!-- Center Crosshair (First-Person) -->
+  <div id="crosshair"></div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 hidden pointer-events-none">
+    <div id="toast-text" class="glass px-4 py-2 rounded-full text-sm font-medium text-sky-100 whitespace-nowrap"></div>
+  </div>
+
+  <!-- Top-Left HUD -->
+  <div id="hud-top-left" class="fixed top-3 left-3 z-30 flex flex-col gap-2 max-w-[calc(100vw-150px)] hidden">
+    <div class="glass rounded-2xl px-3 py-2 flex flex-wrap items-center gap-2">
+      <div class="flex items-center gap-2 pr-2 border-r border-white/15">
+        <span id="hud-biome-icon" class="text-lg leading-none">🌿</span>
+        <div class="leading-tight">
+          <div id="hud-biome-name" class="text-xs sm:text-sm font-bold text-white">翡翠幽谷</div>
+          <div id="hud-char-path" class="text-[11px] text-slate-300">艾力克斯 · 石板古道</div>
+        </div>
+      </div>
+
+      <button id="btn-open-studio" class="px-2.5 py-1.5 rounded-xl bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/40 text-xs font-semibold text-sky-100 transition flex items-center gap-1">
+        <span>🗺️</span><span class="hidden sm:inline">场景/人物/道路</span><span class="sm:hidden">定制</span>
+      </button>
+
+      <button id="btn-camera-mode" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-medium text-slate-100 transition" title="切换第一/第三人称 (V)">
+        🎥 第三人称
+      </button>
+
+      <button id="btn-time-mode" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-medium text-slate-100 transition" title="切换光照时间 (T)">
+        ☀️ 晴昼
+      </button>
+
+      <button id="btn-autowalk" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/35 text-xs font-medium text-emerald-100 transition" title="沿当前所选道路自动漫步 (R)">
+        🚶 沿路漫步
+      </button>
+    </div>
+
+    <!-- Compact Quick Tips Bar -->
+    <div id="hud-tips" class="glass-light rounded-xl px-3 py-1.5 text-[11px] text-slate-200 hidden lg:flex items-center gap-3 w-fit">
+      <span><b class="text-sky-300">WASD</b> 移动</span>
+      <span><b class="text-sky-300">拖拽</b> 旋转视角</span>
+      <span><b class="text-sky-300">F</b> 面前快捷建造</span>
+      <span><b class="text-sky-300">Z / Ctrl+Z</b> 撤销</span>
+      <span><b class="text-sky-300">空格×2</b> 飞行</span>
+      <span><b class="text-sky-300">V</b> 视角</span>
+      <span><b class="text-sky-300">1-9</b> 方块</span>
+    </div>
+  </div>
+
+  <!-- Top-Right HUD: Minimap & Utility -->
+  <div id="hud-top-right" class="fixed top-3 right-3 z-30 flex flex-col items-end gap-2 hidden">
+    <div class="glass rounded-2xl p-2 flex flex-col items-center gap-1.5">
+      <div class="relative rounded-xl overflow-hidden border border-white/20">
+        <canvas id="minimap" width="112" height="112" class="block w-24 h-24 sm:w-28 sm:h-28"></canvas>
+        <div class="absolute bottom-1 left-1 right-1 flex justify-between text-[9px] font-mono bg-slate-950/70 px-1.5 py-0.5 rounded text-sky-200">
+          <span id="hud-coords">0, 0, 0</span>
+          <span id="hud-fps">60 FPS</span>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 w-full justify-between">
+        <button id="btn-mute" class="flex-1 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs text-center transition" title="开关音效">🔊</button>
+        <button id="btn-touch-toggle" class="flex-1 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs text-center transition" title="显示/隐藏触屏手柄">🎮</button>
+        <button id="btn-reset-pos" class="flex-1 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs text-center transition" title="回到道路起点">🧭</button>
+        <button id="btn-help" class="flex-1 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs text-center transition" title="操作说明">❓</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom-Center HUD: Collapsible Action Mode + Hotbar -->
+  <div id="hud-bottom" class="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5 max-w-[calc(100vw-260px)] sm:max-w-[78vw] hidden pointer-events-none">
+    <!-- Expanded Center Panel -->
+    <div id="hud-bottom-panel" class="pointer-events-auto flex flex-col items-center gap-1.5 max-w-full">
+      <!-- Action Mode Pills -->
+      <div class="glass rounded-full p-1 flex items-center gap-1 text-xs max-w-full overflow-x-auto">
+        <button data-action="mine" class="action-btn px-2.5 sm:px-3 py-1 rounded-full font-semibold transition bg-sky-500 text-white shadow shrink-0">⛏️ 挖掘</button>
+        <button data-action="build" class="action-btn px-2.5 sm:px-3 py-1 rounded-full font-semibold transition text-slate-200 hover:bg-white/10 shrink-0">🧱 建造</button>
+        <button data-action="road" class="action-btn px-2.5 sm:px-3 py-1 rounded-full font-semibold transition text-slate-200 hover:bg-white/10 shrink-0">🛣️ 铺路</button>
+        <span class="w-px h-4 bg-white/15 mx-0.5 shrink-0"></span>
+        <button id="btn-quick-build" class="px-2.5 sm:px-3 py-1 rounded-full font-semibold transition bg-emerald-500/85 hover:bg-emerald-400 text-white shadow active:scale-95 shrink-0" title="无需点击画面，直接在人物面前建造 (快捷键 F)">⚡ 建造(F)</button>
+        <button id="btn-undo" class="px-2.5 sm:px-3 py-1 rounded-full font-semibold transition bg-white/10 hover:bg-white/20 text-slate-200 disabled:opacity-40 disabled:pointer-events-none active:scale-95 shrink-0" disabled title="撤销上一次建造/挖掘/铺路 (快捷键 Z 或 Ctrl+Z)">↩️ 撤销(Z)</button>
+        <button id="btn-fly-mode" class="px-2.5 sm:px-3 py-1 rounded-full font-semibold transition text-slate-200 hover:bg-white/10 shrink-0">🪽 飞行</button>
+        <button id="btn-collapse-dock" class="w-6 h-6 ml-0.5 rounded-full bg-white/10 hover:bg-white/25 text-slate-200 flex items-center justify-center text-xs shrink-0 transition" title="收起中间工具栏">✕</button>
+      </div>
+
+      <!-- Road Style Sub-bar (shown when in Road Pave mode) -->
+      <div id="road-brush-bar" class="glass rounded-full px-2.5 py-1 hidden items-center gap-1.5 text-[11px]">
+        <span class="text-slate-300 font-medium">铺路样式:</span>
+        <button data-road-style="cobble" class="road-style-btn px-2 py-0.5 rounded-full bg-sky-500/40 border border-sky-400 text-white font-medium">石板古道</button>
+        <button data-road-style="timber" class="road-style-btn px-2 py-0.5 rounded-full bg-white/10 border border-transparent text-slate-200">木栈道</button>
+        <button data-road-style="crystal" class="road-style-btn px-2 py-0.5 rounded-full bg-white/10 border border-transparent text-slate-200">星辉晶道</button>
+        <span class="text-slate-400 hidden sm:inline">| 点击地面自动铺设3格宽道路</span>
+      </div>
+
+      <!-- 9-Slot Hotbar -->
+      <div id="hotbar" class="glass rounded-2xl p-1.5 flex items-center gap-1 sm:gap-1.5 overflow-x-auto max-w-full">
+        <!-- Populated dynamically with procedural block previews -->
+      </div>
+    </div>
+
+    <!-- Compact Collapsed Pill (shown when center panel is closed) -->
+    <button id="btn-expand-dock" class="pointer-events-auto hidden glass rounded-full px-3.5 py-1.5 flex items-center gap-2 text-xs font-semibold text-sky-100 hover:bg-slate-800/85 active:scale-95 transition">
+      <img id="collapsed-block-img" src="" alt="" class="w-4 h-4 rounded-sm" style="image-rendering: pixelated;" />
+      <span id="collapsed-block-name">草方块</span>
+      <span class="text-sky-300">▲ 展开工具栏</span>
+    </button>
+  </div>
+
+  <!-- On-Screen Touch / Virtual Controls (Anchored Bottom-Left & Bottom-Right) -->
+  <div id="touch-controls" class="fixed inset-x-3 bottom-3 z-30 pointer-events-none hidden justify-between items-end">
+    <!-- Bottom-Left: 3x3 Cross D-Pad -->
+    <div class="pointer-events-auto grid grid-cols-3 grid-rows-3 gap-1 w-32 h-32">
+      <div></div>
+      <button data-key="KeyW" class="touch-key glass rounded-xl flex items-center justify-center text-base active:bg-sky-500/40">▲</button>
+      <div></div>
+      <button data-key="KeyA" class="touch-key glass rounded-xl flex items-center justify-center text-base active:bg-sky-500/40">◀</button>
+      <div class="rounded-full bg-white/5 border border-white/10 m-2"></div>
+      <button data-key="KeyD" class="touch-key glass rounded-xl flex items-center justify-center text-base active:bg-sky-500/40">▶</button>
+      <div></div>
+      <button data-key="KeyS" class="touch-key glass rounded-xl flex items-center justify-center text-base active:bg-sky-500/40">▼</button>
+      <div></div>
+    </div>
+    <!-- Bottom-Right: Build, Undo & Jump Cluster -->
+    <div class="pointer-events-auto flex flex-col items-end gap-1.5">
+      <div class="flex gap-1.5">
+        <button id="btn-touch-build" class="glass rounded-2xl px-3.5 py-2.5 text-xs font-bold text-emerald-200 active:bg-emerald-500/40">⚡ 建造</button>
+        <button id="btn-touch-undo" class="glass rounded-2xl px-3.5 py-2.5 text-xs font-bold text-amber-200 active:bg-amber-500/40">↩️ 撤销</button>
+      </div>
+      <div class="flex gap-1.5 w-full">
+        <button id="btn-touch-up" class="glass rounded-2xl px-3 py-2.5 text-xs font-semibold text-amber-200 hidden active:bg-amber-500/40">🪽 下降</button>
+        <button id="btn-touch-jump" class="glass rounded-2xl flex-1 px-4 py-2.5 text-sm font-bold text-sky-200 active:bg-sky-500/40">⬆️ 跳跃</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- World / Character / Road Customization Overlay -->
+  <div id="studio-modal" class="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-6 bg-slate-950/45 backdrop-blur-[3px]">
+    <div class="glass w-full max-w-4xl max-h-[92vh] rounded-3xl flex flex-col overflow-hidden">
+      <!-- Header -->
+      <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3 bg-gradient-to-r from-sky-500/15 via-indigo-500/10 to-emerald-500/15">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-2xl">🧊</span>
+            <h1 class="text-lg sm:text-2xl font-extrabold tracking-tight text-white">方块纪元 <span class="text-sky-400 font-semibold text-sm sm:text-base">VoxelCraft 3D</span></h1>
+          </div>
+          <p class="text-xs sm:text-sm text-slate-300 mt-0.5">自由选择高画质场景图、3D人物与探索道路，点击背景可实时预览世界</p>
+        </div>
+        <button id="btn-close-studio" class="hidden px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-slate-200 transition">返回游戏 ✕</button>
+      </div>
+
+      <!-- Body -->
+      <div class="p-4 sm:p-5 overflow-y-auto custom-scroll space-y-5 flex-1">
+        <!-- 1. Scene / Biome Selector -->
+        <section>
+          <div class="flex items-center justify-between mb-2.5">
+            <h2 class="text-sm font-bold uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
+              <span>🌍</span> 1. 选择场景图 (4大高画质地貌)
+            </h2>
+            <span class="text-[11px] text-slate-400">切换即时生效</span>
+          </div>
+          <div id="biome-grid" class="grid grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
+        </section>
+
+        <!-- 2. Character Selector -->
+        <section>
+          <div class="flex items-center justify-between mb-2.5">
+            <h2 class="text-sm font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+              <span>🧑</span> 2. 选择人物角色 (独特3D造型与属性)
+            </h2>
+            <span class="text-[11px] text-slate-400">支持第一/第三人称</span>
+          </div>
+          <div id="character-grid" class="grid grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
+        </section>
+
+        <!-- 3. Road / Path Selector -->
+        <section>
+          <div class="flex items-center justify-between mb-2.5">
+            <h2 class="text-sm font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+              <span>🛣️</span> 3. 选择人物道路与出发路线 (可自由铺路延伸)
+            </h2>
+            <span class="text-[11px] text-slate-400">支持沿路自动漫步</span>
+          </div>
+          <div id="road-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5"></div>
+        </section>
+      </div>
+
+      <!-- Footer -->
+      <div class="px-5 py-3.5 border-t border-white/10 bg-slate-900/60 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2 text-xs text-slate-300">
+          <span class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span id="studio-summary">已选：翡翠幽谷 · 探险家艾力克斯 · 石板古道</span>
+        </div>
+        <button id="btn-start-game" class="px-6 py-2.5 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white font-bold text-sm shadow-lg shadow-sky-500/25 transition active:scale-95 flex items-center gap-2">
+          <span>🚀 进入世界探索</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Help Modal -->
+  <div id="help-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+    <div class="glass max-w-md w-full rounded-3xl p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white flex items-center gap-2"><span>📖</span> 操作指南与交互技巧</h3>
+        <button id="btn-close-help" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-sm">✕</button>
+      </div>
+      <div class="space-y-2.5 text-xs sm:text-sm text-slate-200">
+        <div class="flex justify-between py-1 border-b border-white/10"><span>移动 / 疾跑</span><b class="text-sky-300">WASD / 方向键 + Shift</b></div>
+        <div class="flex justify-between py-1 border-b border-white/10"><span>跳跃 / 飞行模式</span><b class="text-sky-300">空格 / 双击空格</b></div>
+        <div class="flex justify-between py-1 border-b border-white/10"><span>旋转镜头视角</span><b class="text-sky-300">按住鼠标左键拖拽 / 滚轮缩放</b></div>
+        <div class="flex justify-between py-1 border-b border-white/10"><span>挖掘 / 建造 / 铺路</span><b class="text-sky-300">点击方块 (支持底部模式切换或右键建造)</b></div>
+        <div class="flex justify-between py-1 border-b border-white/10"><span>免点击面前快捷建造</span><b class="text-emerald-300">F 键或底部「⚡ 建造(F)」按钮</b></div>
+        <div class="flex justify-between py-1 border-b border-white/10"><span>撤销建造 / 挖掘 / 铺路</span><b class="text-amber-300">Z 键 / Ctrl+Z 或底部「↩️ 撤销(Z)」按钮</b></div>
+        <div class="flex justify-between py-1 border-b border-white/10"><span>切换第一 / 第三人称</span><b class="text-sky-300">V 键或顶部视角按钮</b></div>
+        <div class="flex justify-between py-1 border-b border-white/10"><span>沿所选道路自动漫步</span><b class="text-sky-300">R 键或顶部“沿路漫步”按钮</b></div>
+        <div class="flex justify-between py-1"><span>切换昼夜光照</span><b class="text-sky-300">T 键或顶部光照按钮</b></div>
+      </div>
+      <button id="btn-help-ok" class="w-full py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-semibold text-sm transition">知道了</button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // ============================================================
+      // 1. CONFIGURATION: BIOMES, CHARACTERS, ROADS & BLOCK TYPES
+      // ============================================================
+      const WORLD_SIZE = 42;
+      const HALF_WORLD = Math.floor(WORLD_SIZE / 2);
+      const WATER_LEVEL = 4;
+
+      const BLOCKS = {
+        GRASS:        { id: 'GRASS',        name: '草方块',   solid: true,  transparent: false, color: '#4ade80' },
+        DIRT:         { id: 'DIRT',         name: '泥土',     solid: true,  transparent: false, color: '#92623a' },
+        STONE:        { id: 'STONE',        name: '岩石',     solid: true,  transparent: false, color: '#94a3b8' },
+        WOOD:         { id: 'WOOD',         name: '原木',     solid: true,  transparent: false, color: '#784826' },
+        PLANKS:       { id: 'PLANKS',       name: '木板',     solid: true,  transparent: false, color: '#c49257' },
+        LEAVES:       { id: 'LEAVES',       name: '树叶',     solid: true,  transparent: false, color: '#22c55e' },
+        SAKURA:       { id: 'SAKURA',       name: '樱花簇',   solid: true,  transparent: false, color: '#f9a8d4' },
+        SAND:         { id: 'SAND',         name: '金沙',     solid: true,  transparent: false, color: '#fcd34d' },
+        SANDSTONE:    { id: 'SANDSTONE',    name: '砂岩',     solid: true,  transparent: false, color: '#e5b869' },
+        SNOW:         { id: 'SNOW',         name: '雪块',     solid: true,  transparent: false, color: '#f1f5f9' },
+        ICE:          { id: 'ICE',          name: '晶冰',     solid: true,  transparent: true,  color: '#7dd3fc' },
+        WATER:        { id: 'WATER',        name: '清泉',     solid: false, transparent: true,  color: '#0ea5e9' },
+        BRICK:        { id: 'BRICK',        name: '红砖',     solid: true,  transparent: false, color: '#c25444' },
+        GLASS:        { id: 'GLASS',        name: '琉璃',     solid: true,  transparent: true,  color: '#bae6fd' },
+        LANTERN:      { id: 'LANTERN',      name: '灯笼光石', solid: true,  transparent: false, color: '#fbbf24', emissive: true },
+        ROAD_COBBLE:  { id: 'ROAD_COBBLE',  name: '石板路',   solid: true,  transparent: false, color: '#cbd5e1' },
+        ROAD_TIMBER:  { id: 'ROAD_TIMBER',  name: '木栈道',   solid: true,  transparent: false, color: '#b47b44' },
+        ROAD_CRYSTAL: { id: 'ROAD_CRYSTAL', name: '星辉晶道', solid: true,  transparent: false, color: '#38bdf8', emissive: true },
+        CRIMSON:      { id: 'CRIMSON',      name: '朱红漆木', solid: true,  transparent: false, color: '#dc2626' },
+        PINE:         { id: 'PINE',         name: '雪松叶',   solid: true,  transparent: false, color: '#1e6b52' }
+      };
+
+      const HOTBAR_ITEMS = [
+        'GRASS', 'STONE', 'PLANKS', 'BRICK', 'GLASS',
+        'SAKURA', 'LANTERN', 'ROAD_COBBLE', 'ROAD_CRYSTAL'
+      ];
+
+      const BIOMES = [
+        {
+          id: 'emerald',
+          name: '翡翠幽谷',
+          icon: '🌿',
+          subtitle: '溪流、森林与田园木屋',
+          gradient: 'from-emerald-500/30 to-teal-600/20',
+          skyDay: 0x7dd3fc,
+          skySunset: 0xfb923c,
+          skyNight: 0x0f172a,
+          fogColor: 0x93c5fd,
+          particleColor: 0xfef08a,
+          particleType: 'firefly',
+          defaultTime: 'day'
+        },
+        {
+          id: 'sakura',
+          name: '樱花古境',
+          icon: '🌸',
+          subtitle: '绯红鸟居、落樱与灯笼古庭',
+          gradient: 'from-pink-500/30 to-rose-500/20',
+          skyDay: 0xfbcfe8,
+          skySunset: 0xf472b6,
+          skyNight: 0x1e1b4b,
+          fogColor: 0xf9a8d4,
+          particleColor: 0xfbcfe8,
+          particleType: 'petal',
+          defaultTime: 'sunset'
+        },
+        {
+          id: 'oasis',
+          name: '黄金绿洲',
+          icon: '🏜️',
+          subtitle: '砂岩遗迹、沙丘与碧蓝泉水',
+          gradient: 'from-amber-500/30 to-orange-600/20',
+          skyDay: 0xfde68a,
+          skySunset: 0xea580c,
+          skyNight: 0x17153b,
+          fogColor: 0xfcd34d,
+          particleColor: 0xfde047,
+          particleType: 'dust',
+          defaultTime: 'day'
+        },
+        {
+          id: 'aurora',
+          name: '极光雪峰',
+          icon: '❄️',
+          subtitle: '冰封湖泊、雪松与暖灯小屋',
+          gradient: 'from-cyan-500/30 to-indigo-600/20',
+          skyDay: 0xbae6fd,
+          skySunset: 0x818cf8,
+          skyNight: 0x09152b,
+          fogColor: 0x93c5fd,
+          particleColor: 0xffffff,
+          particleType: 'snow',
+          defaultTime: 'night'
+        }
+      ];
+
+      const CHARACTERS = [
+        {
+          id: 'alex',
+          name: '探险家 艾力克斯',
+          icon: '🧭',
+          perk: '均衡探索 · 速度+5%',
+          speed: 7.4,
+          jump: 8.6,
+          reach: 9,
+          colors: { skin: 0xf1c29b, hair: 0x5c3a21, shirt: 0x10b981, pants: 0x334155, hat: 0x92400e, accent: 0xfbbf24 }
+        },
+        {
+          id: 'rin',
+          name: '樱花剑士 凛',
+          icon: '⚔️',
+          perk: '疾风步 · 移速+20%',
+          speed: 8.8,
+          jump: 8.8,
+          reach: 9,
+          colors: { skin: 0xffe0cc, hair: 0x1e293b, shirt: 0xe11d48, pants: 0x1e293b, hat: 0xf43f5e, accent: 0xffffff }
+        },
+        {
+          id: 'noah',
+          name: '建筑大师 诺亚',
+          icon: '👷',
+          perk: '超远建造 · 触及+4格',
+          speed: 7.0,
+          jump: 8.4,
+          reach: 13,
+          colors: { skin: 0xd99b66, hair: 0x292524, shirt: 0x2563eb, pants: 0x1d4ed8, hat: 0xfacc15, accent: 0xf97316 }
+        },
+        {
+          id: 'luna',
+          name: '星辰法师 露娜',
+          icon: '✨',
+          perk: '轻盈跃迁 · 跳跃+22%',
+          speed: 7.3,
+          jump: 10.4,
+          reach: 10,
+          colors: { skin: 0xfde2d2, hair: 0xc084fc, shirt: 0x4f46e5, pants: 0x312e81, hat: 0x6366f1, accent: 0x38bdf8 }
+        }
+      ];
+
+      const ROADS = [
+        {
+          id: 'cobble',
+          name: '石板古道',
+          icon: '🏛️',
+          desc: '穿梭核心地标与灯笼石街，平缓开阔',
+          blockType: 'ROAD_COBBLE',
+          accent: '#cbd5e1',
+          routeType: 'central'
+        },
+        {
+          id: 'timber',
+          name: '林间木栈道',
+          icon: '🌉',
+          desc: '蜿蜒跨越清泉与林海的观景木桥步道',
+          blockType: 'ROAD_TIMBER',
+          accent: '#d97706',
+          routeType: 'scenic'
+        },
+        {
+          id: 'crystal',
+          name: '星辉秘径',
+          icon: '🌌',
+          desc: '发光星晶铺就的环山高地观景大道',
+          blockType: 'ROAD_CRYSTAL',
+          accent: '#38bdf8',
+          routeType: 'ridge'
+        }
+      ];
+
+      // ============================================================
+      // 2. PROCEDURAL WEB AUDIO ENGINE
+      // ============================================================
+      class SoundEngine {
+        constructor() {
+          this.ctx = null;
+          this.muted = false;
+          this.stepCooldown = 0;
+        }
+        init() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.ctx = new AudioCtx();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        }
+        playTone(freq, duration, type = 'sine', vol = 0.08, slideTo = null) {
+          if (this.muted) return;
+          this.init();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+          gain.gain.setValueAtTime(vol, now);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration);
+        }
+        playBreak() {
+          this.playTone(180 + Math.random() * 60, 0.11, 'square', 0.06, 65);
+          this.playTone(120, 0.09, 'triangle', 0.07, 45);
+        }
+        playPlace() {
+          this.playTone(320 + Math.random() * 50, 0.09, 'triangle', 0.08, 490);
+        }
+        playPave() {
+          this.playTone(440, 0.1, 'sine', 0.07, 660);
+          setTimeout(() => this.playTone(660, 0.12, 'sine', 0.06, 880), 55);
+        }
+        playJump() {
+          this.playTone(210, 0.14, 'sine', 0.06, 420);
+        }
+        playStep() {
+          if (this.stepCooldown > 0) return;
+          this.stepCooldown = 0.28;
+          this.playTone(95 + Math.random() * 30, 0.045, 'triangle', 0.035, 60);
+        }
+        playSwitch() {
+          this.playTone(523.25, 0.12, 'sine', 0.06);
+          setTimeout(() => this.playTone(659.25, 0.16, 'sine', 0.06), 70);
+        }
+        playUndo() {
+          this.playTone(520, 0.09, 'sine', 0.065, 340);
+          setTimeout(() => this.playTone(340, 0.11, 'triangle', 0.06, 240), 55);
+        }
+      }
+      const sound = new SoundEngine();
+
+      // ============================================================
+      // 3. PROCEDURAL HIGH-CRAFT PIXEL ART TEXTURE GENERATOR
+      // ============================================================
+      const textureCache = {};
+      const previewCache = {};
+
+      function createPixelTexture(drawFn, size = 32) {
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        drawFn(ctx, size);
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.magFilter = THREE.NearestFilter;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.encoding = THREE.sRGBEncoding;
+        return { tex, canvas };
+      }
+
+      function addNoise(ctx, size, baseHex, variance = 16, pixelStep = 2) {
+        ctx.fillStyle = baseHex;
+        ctx.fillRect(0, 0, size, size);
+        const r0 = parseInt(baseHex.slice(1, 3), 16);
+        const g0 = parseInt(baseHex.slice(3, 5), 16);
+        const b0 = parseInt(baseHex.slice(5, 7), 16);
+        for (let y = 0; y < size; y += pixelStep) {
+          for (let x = 0; x < size; x += pixelStep) {
+            const d = Math.floor((Math.random() - 0.5) * 2 * variance);
+            const r = Math.max(0, Math.min(255, r0 + d));
+            const g = Math.max(0, Math.min(255, g0 + d));
+            const b = Math.max(0, Math.min(255, b0 + d));
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+            ctx.fillRect(x, y, pixelStep, pixelStep);
+          }
+        }
+      }
+
+      function buildMaterialSet(blockId) {
+        if (textureCache[blockId]) return textureCache[blockId];
+
+        const makeMat = (texObj, opts = {}) => new THREE.MeshStandardMaterial({
+          map: texObj.tex,
+          roughness: opts.roughness !== undefined ? opts.roughness : 0.82,
+          metalness: opts.metalness || 0.04,
+          transparent: !!opts.transparent,
+          opacity: opts.opacity !== undefined ? opts.opacity : 1.0,
+          emissive: opts.emissive ? new THREE.Color(opts.emissive) : new THREE.Color(0x000000),
+          emissiveIntensity: opts.emissiveIntensity || 0
+        });
+
+        let result;
+        let previewCanvas;
+
+        if (blockId === 'GRASS') {
+          const top = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#52b755', 18, 2);
+            ctx.fillStyle = 'rgba(255,255,255,0.08)';
+            for (let i = 0; i < 18; i++) ctx.fillRect(Math.random()*s, Math.random()*s, 2, 2);
+          });
+          const dirt = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#8b5e3c', 18, 2);
+            ctx.fillStyle = '#6c472c';
+            for (let i = 0; i < 12; i++) ctx.fillRect(Math.floor(Math.random()*16)*2, Math.floor(Math.random()*16)*2, 4, 2);
+          });
+          const side = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#8b5e3c', 16, 2);
+            for (let x = 0; x < s; x += 2) {
+              const h = 6 + Math.floor(Math.random() * 6);
+              ctx.fillStyle = x % 4 === 0 ? '#4ca94f' : '#5ac15d';
+              ctx.fillRect(x, 0, 2, h);
+              ctx.fillStyle = '#3d8b40';
+              ctx.fillRect(x, h, 2, 2);
+            }
+          });
+          const mTop = makeMat(top, { roughness: 0.88 });
+          const mSide = makeMat(side, { roughness: 0.88 });
+          const mBot = makeMat(dirt, { roughness: 0.92 });
+          result = [mSide, mSide, mTop, mBot, mSide, mSide];
+          previewCanvas = side.canvas;
+        } else if (blockId === 'DIRT') {
+          const t = createPixelTexture((ctx, s) => addNoise(ctx, s, '#8b5e3c', 18, 2));
+          result = makeMat(t, { roughness: 0.92 });
+          previewCanvas = t.canvas;
+        } else if (blockId === 'STONE') {
+          const t = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#8b95a5', 16, 2);
+            ctx.fillStyle = 'rgba(30,41,59,0.22)';
+            ctx.fillRect(0, 10, s, 2);
+            ctx.fillRect(14, 0, 2, 12);
+            ctx.fillRect(0, 22, s, 2);
+            ctx.fillRect(24, 12, 2, 12);
+          });
+          result = makeMat(t, { roughness: 0.85 });
+          previewCanvas = t.canvas;
+        } else if (blockId === 'WOOD') {
+          const side = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#6d4425', 12, 2);
+            for (let x = 0; x < s; x += 4) {
+              ctx.fillStyle = x % 8 === 0 ? '#523118' : '#805330';
+              ctx.fillRect(x, 0, 2, s);
+            }
+          });
+          const top = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#b88b58', 10, 2);
+            ctx.strokeStyle = '#6d4425';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(2, 2, s - 4, s - 4);
+            ctx.strokeRect(7, 7, s - 14, s - 14);
+            ctx.strokeRect(12, 12, s - 24, s - 24);
+          });
+          const mSide = makeMat(side, { roughness: 0.9 });
+          const mTop = makeMat(top, { roughness: 0.85 });
+          result = [mSide, mSide, mTop, mTop, mSide, mSide];
+          previewCanvas = side.canvas;
+        } else if (blockId === 'PLANKS') {
+          const t = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#c6955a', 12, 2);
+            ctx.fillStyle = '#8b6131';
+            for (let y = 0; y < s; y += 8) ctx.fillRect(0, y, s, 2);
+            ctx.fillRect(14, 0, 2, 8);
+            ctx.fillRect(6, 8, 2, 8);
+            ctx.fillRect(22, 16, 2, 8);
+            ctx.fillRect(10, 24, 2, 8);
+          });
+          result = makeMat(t, { roughness: 0.78 });
+          previewCanvas = t.canvas;
+        } else if (blockId === 'LEAVES') {
+          const t = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#2e8b47', 24, 2);
+            ctx.fillStyle = '#4ade80';
+            for (let i = 0; i < 20; i++) ctx.fillRect(Math.floor(Math.random()*16)*2, Math.floor(Math.random()*16)*2, 2, 2);
+          });
+          result = makeMat(t, { roughness: 0.9 });
+          previewCanvas = t.canvas;
+        } else if (blockId === 'SAKURA') {
+          const t = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#f48fb1', 22, 2);
+            ctx.fillStyle = '#fce7f3';
+            for (let i = 0; i < 24; i++) ctx.fillRect(Math.floor(Math.random()*16)*2, Math.floor(Math.random()*16)*2, 2, 2);
+            ctx.fillStyle = '#db2777';
+            for (let i = 0; i < 10; i++) ctx.fillRect(Math.floor(Math.random()*16)*2, Math.floor(Math.random()*16)*2, 2, 2);
+          });
+          result = makeMat(t, { roughness: 0.82 });
+          previewCanvas = t.canvas;
+        } else if (blockId === 'PINE') {
+          const t = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#1b5e4b', 18, 2);
+            ctx.fillStyle = '#e2e8f0';
+            for (let i = 0; i < 14; i++) ctx.fillRect(Math.floor(Math.random()*16)*2, Math.floor(Math.random()*6)*2, 2, 2);
+          });
+          result = makeMat(t, { roughness: 0.88 });
+          previewCanvas = t.canvas;
+        } else if (blockId === 'SAND') {
+          const t = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#efd287', 14, 2);
+          });
+          result = makeMat(t, { roughness: 0.92 });
+          previewCanvas = t.canvas;
+        } else if (blockId === 'SANDSTONE') {
+          const t = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#e2be76', 12, 2);
+            ctx.fillStyle = '#c59c52';
+            ctx.fillRect(0, 8, s, 2);
+            ctx.fillRect(0, 20, s, 2);
+            ctx.fillStyle = '#f5dc9d';
+            ctx.fillRect(0, 6, s, 2);
+          });
+          result = makeMat(t, { roughness: 0.84 });
+          previewCanvas = t.canvas;
+        } else if (blockId === 'SNOW') {
+          const t = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#f1f5f9', 8, 2);
+            ctx.fillStyle = '#dbeafe';
+            for (let i = 0; i < 14; i++) ctx.fillRect(Math.floor(Math.random()*16)*2, Math.floor(Math.random()*16)*2, 2, 2);
+          });
+          result = makeMat(t, { roughness: 0.65 });
+          previewCanvas = t.canvas;
+        } else if (blockId === 'ICE') {
+          const t = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#7dd3fc', 12, 2);
+            ctx.fillStyle = 'rgba(255,255,255,0.45)';
+            ctx.fillRect(4, 4, 10, 2);
+            ctx.fillRect(16, 18, 10, 2);
+          });
+          result = makeMat(t, { roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.82 });
+          previewCanvas = t.canvas;
+        } else if (blockId === 'WATER') {
+          const t = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#0ea5e9', 14, 2);
+            ctx.fillStyle = 'rgba(224,242,254,0.45)';
+            ctx.fillRect(2, 6, 10, 2);
+            ctx.fillRect(16, 18, 12, 2);
+            ctx.fillRect(8, 26, 8, 2);
+          });
+          result = makeMat(t, { roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.72 });
+          previewCanvas = t.canvas;
+        } else if (blockId === 'BRICK') {
+          const t = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#b84c3e', 14, 2);
+            ctx.fillStyle = '#d6cfc7';
+            for (let y = 0; y < s; y += 8) ctx.fillRect(0, y, s, 2);
+            for (let row = 0; row < 4; row++) {
+              const offset = (row % 2) * 8;
+              ctx.fillRect(offset, row * 8, 2, 8);
+              ctx.fillRect((offset + 16) % s, row * 8, 2, 8);
+            }
+          });
+          result = makeMat(t, { roughness: 0.82 });
+          previewCanvas = t.canvas;
+        } else if (blockId === 'GLASS') {
+          const t = createPixelTexture((ctx, s) => {
+            ctx.clearRect(0, 0, s, s);
+            ctx.fillStyle = 'rgba(186, 230, 253, 0.35)';
+            ctx.fillRect(0, 0, s, s);
+            ctx.strokeStyle = '#e0f2fe';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(1.5, 1.5, s - 3, s - 3);
+            ctx.fillStyle = 'rgba(255,255,255,0.65)';
+            ctx.fillRect(6, 6, 4, 2);
+            ctx.fillRect(8, 8, 4, 2);
+            ctx.fillRect(20, 20, 4, 2);
+          });
+          result = makeMat(t, { roughness: 0.1, metalness: 0.1, transparent: true, opacity: 0.6 });
+          previewCanvas = t.canvas;
+        } else if (blockId === 'LANTERN') {
+          const t = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#fcd34d', 18, 2);
+            ctx.strokeStyle = '#78350f';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(2, 2, s - 4, s - 4);
+            ctx.fillStyle = '#fef9c3';
+            ctx.fillRect(8, 8, s - 16, s - 16);
+          });
+          result = makeMat(t, { roughness: 0.3, emissive: 0xf59e0b, emissiveIntensity: 0.85 });
+          previewCanvas = t.canvas;
+        } else if (blockId === 'ROAD_COBBLE') {
+          const t = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#94a3b8', 14, 2);
+            ctx.fillStyle = '#64748b';
+            ctx.fillRect(0, 0, s, 2);
+            ctx.fillRect(0, 16, s, 2);
+            ctx.fillRect(14, 0, 2, 16);
+            ctx.fillRect(6, 16, 2, 16);
+            ctx.fillRect(22, 16, 2, 16);
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillRect(2, 2, 10, 2);
+            ctx.fillRect(18, 2, 10, 2);
+          });
+          result = makeMat(t, { roughness: 0.78 });
+          previewCanvas = t.canvas;
+        } else if (blockId === 'ROAD_TIMBER') {
+          const t = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#a97142', 12, 2);
+            ctx.fillStyle = '#5c3a1e';
+            for (let y = 0; y < s; y += 6) ctx.fillRect(0, y, s, 2);
+            ctx.fillStyle = '#d4a373';
+            ctx.fillRect(2, 0, 2, s);
+            ctx.fillRect(s - 4, 0, 2, s);
+          });
+          result = makeMat(t, { roughness: 0.75 });
+          previewCanvas = t.canvas;
+        } else if (blockId === 'ROAD_CRYSTAL') {
+          const t = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#1e3a8a', 14, 2);
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(3, 3, s - 6, s - 6);
+            ctx.fillStyle = '#7dd3fc';
+            ctx.fillRect(10, 10, 12, 12);
+            ctx.fillStyle = '#e0f2fe';
+            ctx.fillRect(13, 13, 6, 6);
+          });
+          result = makeMat(t, { roughness: 0.25, metalness: 0.25, emissive: 0x0284c7, emissiveIntensity: 0.65 });
+          previewCanvas = t.canvas;
+        } else if (blockId === 'CRIMSON') {
+          const t = createPixelTexture((ctx, s) => {
+            addNoise(ctx, s, '#b91c1c', 12, 2);
+            ctx.fillStyle = '#7f1d1d';
+            ctx.fillRect(0, 14, s, 2);
+          });
+          result = makeMat(t, { roughness: 0.6 });
+          previewCanvas = t.canvas;
+        } else {
+          const t = createPixelTexture((ctx, s) => addNoise(ctx, s, '#94a3b8', 15, 2));
+          result = makeMat(t);
+          previewCanvas = t.canvas;
+        }
+
+        textureCache[blockId] = result;
+        previewCache[blockId] = previewCanvas.toDataURL();
+        return result;
+      }
+
+      // ============================================================
+      // 4. DETERMINISTIC NOISE & MULTI-BIOME WORLD GENERATOR
+      // ============================================================
+      function hash2D(x, z, seed) {
+        let n = Math.sin(x * 127.1 + z * 311.7 + seed * 74.7) * 43758.5453123;
+        return n - Math.floor(n);
+      }
+
+      function valueNoise(x, z, seed) {
+        const ix = Math.floor(x);
+        const iz = Math.floor(z);
+        const fx = x - ix;
+        const fz = z - iz;
+        const ux = fx * fx * (3 - 2 * fx);
+        const uz = fz * fz * (3 - 2 * fz);
+        const a = hash2D(ix, iz, seed);
+        const b = hash2D(ix + 1, iz, seed);
+        const c = hash2D(ix, iz + 1, seed);
+        const d = hash2D(ix + 1, iz + 1, seed);
+        return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+      }
+
+      function fbm(x, z, seed, octaves = 3) {
+        let val = 0, amp = 0.5, freq = 1;
+        for (let i = 0; i < octaves; i++) {
+          val += amp * valueNoise(x * freq, z * freq, seed + i * 19);
+          freq *= 2;
+          amp *= 0.5;
+        }
+        return val;
+      }
+
+      // ============================================================
+      // 5. CORE GAME STATE
+      // ============================================================
+      const state = {
+        started: false,
+        studioOpen: true,
+        biomeId: 'emerald',
+        characterId: 'alex',
+        roadId: 'cobble',
+        roadBrushStyle: 'cobble',
+        cameraMode: 'third', // 'third' | 'first'
+        actionMode: 'mine',  // 'mine' | 'build' | 'road'
+        timeMode: 'day',     // 'day' | 'sunset' | 'night' | 'auto'
+        timeAngle: 0.9,      // sun elevation angle
+        flyMode: false,
+        autoWalk: false,
+        autoWalkIdx: 0,
+        selectedSlot: 0,
+        voxels: new Map(),   // "x,y,z" -> blockId
+        heightMap: new Map(),// "x,z" -> surface y
+        roadWaypoints: [],   // Array of {x, y, z} along chosen road
+        undoStack: [],
+        dockCollapsed: false,
+        keys: {},
+        lastSpaceTime: 0
+      };
+
+      const vKey = (x, y, z) => `${x},${y},${z}`;
+      const hKey = (x, z) => `${x},${z}`;
+
+      function getVoxel(x, y, z) {
+        return state.voxels.get(vKey(x, y, z)) || null;
+      }
+      function setVoxel(x, y, z, type) {
+        if (x < -HALF_WORLD || x >= HALF_WORLD || z < -HALF_WORLD || z >= HALF_WORLD || y < 0 || y > 24) return;
+        if (!type) state.voxels.delete(vKey(x, y, z));
+        else state.voxels.set(vKey(x, y, z), type);
+      }
+      function getTopSolidY(x, z) {
+        for (let y = 24; y >= 0; y--) {
+          const b = getVoxel(x, y, z);
+          if (b && BLOCKS[b].solid) return y;
+        }
+        return 1;
+      }
+
+      // ============================================================
+      // 6. THREE.JS SCENE, LIGHTING, SKY, CLOUDS & PARTICLES
+      // ============================================================
+      const container = document.getElementById('game-container');
+      const scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(0x93c5fd, 0.014);
+
+      const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.15, 240);
+      scene.add(camera);
+      const camRaycaster = new THREE.Raycaster();
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      container.appendChild(renderer.domElement);
+
+      // Lights
+      const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x3f6212, 0.65);
+      scene.add(hemiLight);
+
+      const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
+      sunLight.position.set(28, 42, 22);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.width = 2048;
+      sunLight.shadow.mapSize.height = 2048;
+      sunLight.shadow.camera.near = 5;
+      sunLight.shadow.camera.far = 110;
+      const d = 34;
+      sunLight.shadow.camera.left = -d;
+      sunLight.shadow.camera.right = d;
+      sunLight.shadow.camera.top = d;
+      sunLight.shadow.camera.bottom = -d;
+      sunLight.shadow.bias = -0.0005;
+      scene.add(sunLight);
+
+      // Sun & Moon Visual Discs
+      const sunMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(4.5, 4.5, 4.5),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a })
+      );
+      scene.add(sunMesh);
+
+      // Drifting Voxel Clouds
+      const cloudGroup = new THREE.Group();
+      scene.add(cloudGroup);
+      function buildClouds() {
+        while (cloudGroup.children.length) cloudGroup.remove(cloudGroup.children[0]);
+        const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
+        for (let i = 0; i < 14; i++) {
+          const cg = new THREE.Group();
+          const blocks = 3 + Math.floor(Math.random() * 4);
+          for (let b = 0; b < blocks; b++) {
+            const w = 3 + Math.random() * 4;
+            const d2 = 2.5 + Math.random() * 3.5;
+            const m = new THREE.Mesh(new THREE.BoxGeometry(w, 1.1, d2), cloudMat);
+            m.position.set((b - blocks / 2) * 2.2, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 2.5);
+            cg.add(m);
+          }
+          cg.position.set((Math.random() - 0.5) * 90, 24 + Math.random() * 6, (Math.random() - 0.5) * 90);
+          cg.userData.speed = 0.35 + Math.random() * 0.45;
+          cloudGroup.add(cg);
+        }
+      }
+      buildClouds();
+
+      // Ambient Biome Particles (Petals / Snow / Fireflies / Dust)
+      let ambientParticles = null;
+      function rebuildAmbientParticles(biome) {
+        if (ambientParticles) {
+          scene.remove(ambientParticles);
+          ambientParticles.geometry.dispose();
+          ambientParticles.material.dispose();
+        }
+        const count = 180;
+        const positions = new Float32Array(count * 3);
+        for (let i = 0; i < count; i++) {
+          positions[i * 3]     = (Math.random() - 0.5) * WORLD_SIZE;
+          positions[i * 3 + 1] = 3 + Math.random() * 18;
+          positions[i * 3 + 2] = (Math.random() - 0.5) * WORLD_SIZE;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        const mat = new THREE.PointsMaterial({
+          color: biome.particleColor,
+          size: biome.particleType === 'petal' ? 0.35 : 0.24,
+          transparent: true,
+          opacity: 0.85
+        });
+        ambientParticles = new THREE.Points(geo, mat);
+        ambientParticles.userData.type = biome.particleType;
+        scene.add(ambientParticles);
+      }
+
+      // Dynamic Block Lantern Point Lights
+      const lanternLightsGroup = new THREE.Group();
+      scene.add(lanternLightsGroup);
+
+      // Block Hover Selection Outline
+      const highlightBox = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.BoxGeometry(1.03, 1.03, 1.03)),
+        new THREE.LineBasicMaterial({ color: 0x38bdf8, linewidth: 2 })
+      );
+      highlightBox.visible = false;
+      scene.add(highlightBox);
+
+      // Ghost Preview Box for Key-Based Quick Build (F)
+      const ghostBuildGroup = new THREE.Group();
+      const ghostFill = new THREE.Mesh(
+        new THREE.BoxGeometry(0.98, 0.98, 0.98),
+        new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.24, depthWrite: false })
+      );
+      const ghostEdges = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.BoxGeometry(1.02, 1.02, 1.02)),
+        new THREE.LineBasicMaterial({ color: 0x6ee7b7, transparent: true, opacity: 0.85 })
+      );
+      ghostBuildGroup.add(ghostFill, ghostEdges);
+      ghostBuildGroup.visible = false;
+      scene.add(ghostBuildGroup);
+
+      // Block Break / Place Burst Particles
+      const burstParticles = [];
+      const burstGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
+      function spawnBlockBurst(x, y, z, colorHex) {
+        const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.7 });
+        for (let i = 0; i < 10; i++) {
+          const mesh = new THREE.Mesh(burstGeo, mat);
+          mesh.position.set(x + (Math.random() - 0.5) * 0.6, y + (Math.random() - 0.5) * 0.6, z + (Math.random() - 0.5) * 0.6);
+          const vx = (Math.random() - 0.5) * 4.5;
+          const vy = 2.5 + Math.random() * 3.5;
+          const vz = (Math.random() - 0.5) * 4.5;
+          scene.add(mesh);
+          burstParticles.push({ mesh, vx, vy, vz, life: 0.55 });
+        }
+      }
+
+      // ============================================================
+      // 7. INSTANCED VOXEL MESH RENDERER (HIGH FPS + FULL SHADOWS)
+      // ============================================================
+      const worldMeshGroup = new THREE.Group();
+      scene.add(worldMeshGroup);
+      let pickableMeshes = [];
+      const instanceLookup = new Map(); // mesh.uuid -> [{x,y,z}, ...]
+      const sharedBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+      const dummyObj = new THREE.Object3D();
+
+      function isBlockOpaque(x, y, z) {
+        const b = getVoxel(x, y, z);
+        return b && !BLOCKS[b].transparent;
+      }
+
+      function rebuildWorldMeshes() {
+        while (worldMeshGroup.children.length) {
+          const c = worldMeshGroup.children[0];
+          worldMeshGroup.remove(c);
+          if (c.dispose) c.dispose();
+        }
+        while (lanternLightsGroup.children.length) lanternLightsGroup.remove(lanternLightsGroup.children[0]);
+        pickableMeshes = [];
+        instanceLookup.clear();
+
+        const buckets = {};
+        const lanternPositions = [];
+
+        state.voxels.forEach((type, key) => {
+          const [x, y, z] = key.split(',').map(Number);
+          // Interior culling for opaque blocks
+          if (!BLOCKS[type].transparent) {
+            if (
+              isBlockOpaque(x + 1, y, z) &&
+              isBlockOpaque(x - 1, y, z) &&
+              isBlockOpaque(x, y + 1, z) &&
+              isBlockOpaque(x, y - 1, z) &&
+              isBlockOpaque(x, y, z + 1) &&
+              isBlockOpaque(x, y, z - 1)
+            ) return;
+          }
+          if (!buckets[type]) buckets[type] = [];
+          buckets[type].push({ x, y, z });
+          if (type === 'LANTERN' || type === 'ROAD_CRYSTAL') {
+            lanternPositions.push({ x, y, z, type });
+          }
+        });
+
+        Object.entries(buckets).forEach(([type, coords]) => {
+          const mat = buildMaterialSet(type);
+          const mesh = new THREE.InstancedMesh(sharedBoxGeo, mat, coords.length);
+          const isWater = type === 'WATER';
+          mesh.castShadow = !BLOCKS[type].transparent;
+          mesh.receiveShadow = true;
+          coords.forEach((p, idx) => {
+            dummyObj.position.set(p.x, isWater ? p.y - 0.12 : p.y, p.z);
+            dummyObj.scale.set(1, isWater ? 0.76 : 1, 1);
+            dummyObj.updateMatrix();
+            mesh.setMatrixAt(idx, dummyObj.matrix);
+          });
+          mesh.instanceMatrix.needsUpdate = true;
+          mesh.userData.blockType = type;
+          worldMeshGroup.add(mesh);
+          pickableMeshes.push(mesh);
+          instanceLookup.set(mesh.uuid, coords);
+        });
+
+        // Add up to 10 warm/cool point lights for lanterns & crystal roads
+        const step = Math.max(1, Math.floor(lanternPositions.length / 10));
+        let added = 0;
+        for (let i = 0; i < lanternPositions.length && added < 10; i += step) {
+          const lp = lanternPositions[i];
+          const color = lp.type === 'LANTERN' ? 0xffb74d : 0x38bdf8;
+          const pl = new THREE.PointLight(color, 1.0, 9.5, 1.6);
+          pl.position.set(lp.x, lp.y + 1.1, lp.z);
+          lanternLightsGroup.add(pl);
+          added++;
+        }
+
+        drawMinimap();
+      }
+
+      // ============================================================
+      // 8. BIOME SCENES, LANDMARKS & SELECTABLE ROADS GENERATOR
+      // ============================================================
+      function placeTree(cx, baseY, cz, trunkType, leafType, height = 5, wide = false) {
+        for (let y = 1; y <= height; y++) setVoxel(cx, baseY + y, cz, trunkType);
+        const topY = baseY + height;
+        const r = wide ? 2 : 2;
+        for (let dx = -r; dx <= r; dx++) {
+          for (let dz = -r; dz <= r; dz++) {
+            for (let dy = -1; dy <= 2; dy++) {
+              const dist = Math.abs(dx) + Math.abs(dz) + (dy > 0 ? dy : 0);
+              if (dist <= (wide ? 4 : 3) && !(dx === 0 && dz === 0 && dy <= 0)) {
+                if (Math.random() > 0.12 || dist <= 2) {
+                  setVoxel(cx + dx, topY + dy, cz + dz, leafType);
+                }
+              }
+            }
+          }
+        }
+      }
+
+      function placePineTree(cx, baseY, cz) {
+        const h = 6;
+        for (let y = 1; y <= h; y++) setVoxel(cx, baseY + y, cz, 'WOOD');
+        for (let layer = 0; layer < 4; layer++) {
+          const y = baseY + 3 + layer;
+          const r = layer === 3 ? 0 : (layer === 2 ? 1 : 2);
+          for (let dx = -r; dx <= r; dx++) {
+            for (let dz = -r; dz <= r; dz++) {
+              if (Math.abs(dx) + Math.abs(dz) <= r + 1) {
+                if (!(dx === 0 && dz === 0 && layer < 3)) {
+                  setVoxel(cx + dx, y, cz + dz, 'PINE');
+                }
+              }
+            }
+          }
+        }
+        setVoxel(cx, baseY + h + 1, cz, 'SNOW');
+      }
+
+      function placePalmTree(cx, baseY, cz) {
+        for (let y = 1; y <= 5; y++) setVoxel(cx, baseY + y, cz, 'WOOD');
+        const top = baseY + 6;
+        setVoxel(cx, top, cz, 'LEAVES');
+        const dirs = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]];
+        dirs.forEach(([dx, dz]) => {
+          setVoxel(cx + dx, top, cz + dz, 'LEAVES');
+          setVoxel(cx + dx * 2, top - 1, cz + dz * 2, 'LEAVES');
+        });
+      }
+
+      function placeCottage(cx, baseY, cz, wallMat = 'PLANKS', roofMat = 'BRICK') {
+        for (let dx = -3; dx <= 3; dx++) {
+          for (let dz = -3; dz <= 3; dz++) {
+            setVoxel(cx + dx, baseY, cz + dz, 'STONE');
+            for (let y = 1; y <= 4; y++) setVoxel(cx + dx, baseY + y, cz + dz, null);
+          }
+        }
+        for (let y = 1; y <= 3; y++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            for (let dz = -2; dz <= 2; dz++) {
+              const isEdge = Math.abs(dx) === 2 || Math.abs(dz) === 2;
+              if (!isEdge) continue;
+              if (dx === 0 && dz === 2 && y <= 2) continue; // doorway
+              const isCorner = Math.abs(dx) === 2 && Math.abs(dz) === 2;
+              if (y === 2 && !isCorner && (dx === 0 || dz === 0)) {
+                setVoxel(cx + dx, baseY + y, cz + dz, 'GLASS');
+              } else {
+                setVoxel(cx + dx, baseY + y, cz + dz, isCorner ? 'WOOD' : wallMat);
+              }
+            }
+          }
+        }
+        // Pitched Roof
+        for (let r = 0; r <= 2; r++) {
+          const span = 3 - r;
+          for (let dx = -span; dx <= span; dx++) {
+            for (let dz = -span; dz <= span; dz++) {
+              setVoxel(cx + dx, baseY + 4 + r, cz + dz, roofMat);
+            }
+          }
+        }
+        setVoxel(cx, baseY + 2, cz, 'LANTERN');
+        setVoxel(cx - 2, baseY + 2, cz + 3, 'LANTERN');
+        setVoxel(cx + 2, baseY + 2, cz + 3, 'LANTERN');
+      }
+
+      function placeToriiGate(cx, baseY, cz) {
+        for (let y = 1; y <= 6; y++) {
+          setVoxel(cx - 3, baseY + y, cz, 'CRIMSON');
+          setVoxel(cx + 3, baseY + y, cz, 'CRIMSON');
+        }
+        for (let dx = -5; dx <= 5; dx++) {
+          setVoxel(cx + dx, baseY + 6, cz, 'CRIMSON');
+          setVoxel(cx + dx, baseY + 7, cz, Math.abs(dx) === 5 ? 'CRIMSON' : 'STONE');
+        }
+        for (let dx = -3; dx <= 3; dx++) {
+          setVoxel(cx + dx, baseY + 4, cz, 'CRIMSON');
+        }
+        setVoxel(cx, baseY + 5, cz, 'LANTERN');
+      }
+
+      function placePyramid(cx, baseY, cz) {
+        for (let layer = 0; layer <= 5; layer++) {
+          const r = 5 - layer;
+          for (let dx = -r; dx <= r; dx++) {
+            for (let dz = -r; dz <= r; dz++) {
+              setVoxel(cx + dx, baseY + layer, cz + dz, layer === 5 ? 'LANTERN' : 'SANDSTONE');
+            }
+          }
+        }
+      }
+
+      function generateRoadNetwork(roadId) {
+        const roadDef = ROADS.find(r => r.id === roadId) || ROADS[0];
+        const blockType = roadDef.blockType;
+        state.roadWaypoints = [];
+
+        // Generate smooth scenic spline points across the world
+        const samples = 56;
+        const pts = [];
+        for (let i = 0; i <= samples; i++) {
+          const t = i / samples;
+          let rx, rz;
+          if (roadDef.routeType === 'central') {
+            // S-curve through center landmarks
+            rx = Math.round(-16 + t * 32);
+            rz = Math.round(Math.sin(t * Math.PI * 2) * 5.5);
+          } else if (roadDef.routeType === 'scenic') {
+            // Winding riverside / forest boardwalk loop
+            const ang = -Math.PI * 0.75 + t * Math.PI * 1.55;
+            rx = Math.round(Math.cos(ang) * 12.5);
+            rz = Math.round(Math.sin(ang) * 11.5);
+          } else {
+            // Elevated outer ridge starlight crystal path
+            const ang = t * Math.PI * 1.75;
+            rx = Math.round(Math.cos(ang) * 15.5);
+            rz = Math.round(Math.sin(ang) * 14.5);
+          }
+          if (pts.length === 0 || pts[pts.length - 1].x !== rx || pts[pts.length - 1].z !== rz) {
+            pts.push({ x: rx, z: rz });
+          }
+        }
+
+        // Carve & pave 3-wide road with bridges over water & periodic lanterns
+        pts.forEach((pt, idx) => {
+          const baseGround = state.heightMap.get(hKey(pt.x, pt.z)) || WATER_LEVEL;
+          const roadY = Math.max(WATER_LEVEL + 1, baseGround);
+
+          for (let dx = -1; dx <= 1; dx++) {
+            for (let dz = -1; dz <= 1; dz++) {
+              const wx = pt.x + dx;
+              const wz = pt.z + dz;
+              if (wx < -HALF_WORLD + 1 || wx >= HALF_WORLD - 1 || wz < -HALF_WORLD + 1 || wz >= HALF_WORLD - 1) continue;
+
+              // Support pillars if bridging over water
+              const curH = state.heightMap.get(hKey(wx, wz)) || 2;
+              if (curH < roadY) {
+                for (let py = curH; py < roadY; py++) {
+                  if ((dx === -1 || dx === 1) && idx % 4 === 0) {
+                    setVoxel(wx, py, wz, 'WOOD');
+                  }
+                }
+              }
+
+              // Clear headroom above road
+              for (let cy = roadY + 1; cy <= roadY + 5; cy++) {
+                const existing = getVoxel(wx, cy, wz);
+                if (existing && existing !== 'CRIMSON' && existing !== 'LANTERN') {
+                  setVoxel(wx, cy, wz, null);
+                }
+              }
+
+              // Pave surface
+              const isEdge = Math.abs(dx) === 1 && Math.abs(dz) === 1;
+              setVoxel(wx, roadY, wz, isEdge && roadDef.id === 'crystal' ? 'STONE' : blockType);
+            }
+          }
+
+          // Street lantern posts every 8 steps
+          if (idx % 8 === 2) {
+            const lx = pt.x + 2;
+            const lz = pt.z;
+            if (lx < HALF_WORLD - 1) {
+              setVoxel(lx, roadY + 1, lz, 'WOOD');
+              setVoxel(lx, roadY + 2, lz, 'WOOD');
+              setVoxel(lx, roadY + 3, lz, 'LANTERN');
+            }
+          }
+
+          state.roadWaypoints.push({ x: pt.x, y: roadY + 1.05, z: pt.z });
+        });
+      }
+
+      function generateWorld(biomeId, roadId) {
+        state.voxels.clear();
+        state.heightMap.clear();
+        state.undoStack = [];
+        updateUndoUI();
+        const biome = BIOMES.find(b => b.id === biomeId) || BIOMES[0];
+        const seed = biomeId === 'emerald' ? 11 : biomeId === 'sakura' ? 37 : biomeId === 'oasis' ? 73 : 109;
+
+        // 1. Base Terrain
+        for (let x = -HALF_WORLD; x < HALF_WORLD; x++) {
+          for (let z = -HALF_WORLD; z < HALF_WORLD; z++) {
+            const nx = (x + HALF_WORLD) * 0.055;
+            const nz = (z + HALF_WORLD) * 0.055;
+            let hVal = fbm(nx, nz, seed, 3);
+            let h;
+
+            if (biomeId === 'emerald') {
+              // Rolling hills with a gentle river valley
+              const river = Math.abs(z - Math.sin(x * 0.16) * 6);
+              h = Math.floor(4 + hVal * 7);
+              if (river < 3.2) h = Math.min(h, WATER_LEVEL - 1);
+            } else if (biomeId === 'sakura') {
+              // Terraced hills + central koi pond
+              const distCenter = Math.hypot(x - 6, z + 5);
+              h = Math.floor(5 + Math.floor(hVal * 4) * 1.6);
+              if (distCenter < 5.5) h = WATER_LEVEL - 1;
+            } else if (biomeId === 'oasis') {
+              // Smooth dunes + turquoise oasis pool
+              const oasisDist = Math.hypot(x + 4, z - 3);
+              h = Math.floor(5 + Math.sin(x * 0.14 + hVal * 2.5) * 2.2 + hVal * 3);
+              if (oasisDist < 6.2) h = WATER_LEVEL - 1;
+            } else {
+              // Alpine peaks + frozen lake
+              const lakeDist = Math.hypot(x - 3, z - 4);
+              h = Math.floor(5 + hVal * 9);
+              if (lakeDist < 6.5) h = WATER_LEVEL - 1;
+            }
+
+            h = Math.max(2, Math.min(14, h));
+            state.heightMap.set(hKey(x, z), h);
+
+            for (let y = 0; y <= h; y++) {
+              let block = 'STONE';
+              if (y === h) {
+                if (biomeId === 'emerald') block = h <= WATER_LEVEL ? 'SAND' : 'GRASS';
+                else if (biomeId === 'sakura') block = h <= WATER_LEVEL ? 'SAND' : 'GRASS';
+                else if (biomeId === 'oasis') block = h <= WATER_LEVEL + 1 ? 'SAND' : 'SAND';
+                else block = h <= WATER_LEVEL ? 'STONE' : 'SNOW';
+              } else if (y >= h - 2) {
+                if (biomeId === 'oasis') block = 'SANDSTONE';
+                else if (biomeId === 'aurora') block = 'STONE';
+                else block = 'DIRT';
+              }
+              setVoxel(x, y, z, block);
+            }
+
+            // Water / Frozen Ice
+            if (h < WATER_LEVEL) {
+              for (let wy = h + 1; wy <= WATER_LEVEL; wy++) {
+                setVoxel(x, wy, z, biomeId === 'aurora' && wy === WATER_LEVEL ? 'ICE' : 'WATER');
+              }
+            }
+          }
+        }
+
+        // 2. Landmarks per Biome
+        if (biomeId === 'emerald') {
+          const cy = Math.max(WATER_LEVEL + 1, state.heightMap.get(hKey(-8, -8)) || 6);
+          placeCottage(-8, cy, -8, 'PLANKS', 'BRICK');
+          for (let i = 0; i < 24; i++) {
+            const tx = Math.floor((hash2D(i, 1, seed) - 0.5) * (WORLD_SIZE - 8));
+            const tz = Math.floor((hash2D(i, 2, seed) - 0.5) * (WORLD_SIZE - 8));
+            if (Math.hypot(tx + 8, tz + 8) < 6) continue;
+            const ty = state.heightMap.get(hKey(tx, tz)) || 0;
+            if (ty > WATER_LEVEL) placeTree(tx, ty, tz, 'WOOD', 'LEAVES', 4 + (i % 3));
+          }
+        } else if (biomeId === 'sakura') {
+          const gy = Math.max(WATER_LEVEL + 1, state.heightMap.get(hKey(0, 0)) || 6);
+          placeToriiGate(0, gy, 0);
+          const cy = Math.max(WATER_LEVEL + 1, state.heightMap.get(hKey(-10, 8)) || 6);
+          placeCottage(-10, cy, 8, 'PLANKS', 'CRIMSON');
+          for (let i = 0; i < 26; i++) {
+            const tx = Math.floor((hash2D(i, 3, seed) - 0.5) * (WORLD_SIZE - 8));
+            const tz = Math.floor((hash2D(i, 4, seed) - 0.5) * (WORLD_SIZE - 8));
+            if (Math.hypot(tx, tz) < 6 || Math.hypot(tx + 10, tz - 8) < 6) continue;
+            const ty = state.heightMap.get(hKey(tx, tz)) || 0;
+            if (ty > WATER_LEVEL) placeTree(tx, ty, tz, 'WOOD', 'SAKURA', 4 + (i % 2), true);
+          }
+        } else if (biomeId === 'oasis') {
+          const py = Math.max(WATER_LEVEL + 1, state.heightMap.get(hKey(9, -8)) || 6);
+          placePyramid(9, py, -8);
+          for (let i = 0; i < 14; i++) {
+            const ang = (i / 14) * Math.PI * 2;
+            const dist = 7 + (i % 3) * 1.5;
+            const tx = Math.round(-4 + Math.cos(ang) * dist);
+            const tz = Math.round(3 + Math.sin(ang) * dist);
+            const ty = state.heightMap.get(hKey(tx, tz)) || 0;
+            if (ty > WATER_LEVEL) placePalmTree(tx, ty, tz);
+          }
+        } else {
+          const cy = Math.max(WATER_LEVEL + 1, state.heightMap.get(hKey(-9, -7)) || 6);
+          placeCottage(-9, cy, -7, 'WOOD', 'SNOW');
+          for (let i = 0; i < 24; i++) {
+            const tx = Math.floor((hash2D(i, 5, seed) - 0.5) * (WORLD_SIZE - 8));
+            const tz = Math.floor((hash2D(i, 6, seed) - 0.5) * (WORLD_SIZE - 8));
+            if (Math.hypot(tx + 9, tz + 7) < 6) continue;
+            const ty = state.heightMap.get(hKey(tx, tz)) || 0;
+            if (ty > WATER_LEVEL) placePineTree(tx, ty, tz);
+          }
+        }
+
+        // 3. Carve & Pave Player-Selected Road
+        generateRoadNetwork(roadId);
+
+        // 4. Rebuild Meshes, Particles, Lighting & Spawn Player on Road Start
+        rebuildWorldMeshes();
+        rebuildAmbientParticles(biome);
+        setTimeMode(biome.defaultTime, true);
+        spawnPlayerAtRoadStart();
+      }
+
+      // ============================================================
+      // 9. ARTICULATED 3D VOXEL CHARACTER MODEL
+      // ============================================================
+      const player = {
+        pos: new THREE.Vector3(0, 10, 0),
+        vel: new THREE.Vector3(0, 0, 0),
+        yaw: 0,
+        pitch: -0.25,
+        camDist: 7.2,
+        smoothCamDist: 7.2,
+        onGround: false,
+        walkCycle: 0,
+        swingTimer: 0,
+        mesh: new THREE.Group(),
+        parts: {}
+      };
+      scene.add(player.mesh);
+
+      // First-Person Viewmodel (held tool/block attached to camera)
+      const fpHandGroup = new THREE.Group();
+      fpHandGroup.position.set(0.46, -0.38, -0.72);
+      camera.add(fpHandGroup);
+
+      function createHeldToolGroup(mode, blockId, accentColor) {
+        const group = new THREE.Group();
+        const mkPart = (w, h, d, mat) => {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+          m.castShadow = true;
+          return m;
+        };
+
+        if (mode === 'mine') {
+          // 3D Voxel Pickaxe (wooden handle + gleaming diamond/steel curved head)
+          const handleMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.85 });
+          const headMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.25, metalness: 0.45, emissive: 0x0284c7, emissiveIntensity: 0.2 });
+          const collarMat = new THREE.MeshStandardMaterial({ color: accentColor || 0xfbbf24, roughness: 0.4, metalness: 0.3 });
+
+          const handle = mkPart(0.08, 0.72, 0.08, handleMat);
+          handle.position.set(0, 0.18, 0);
+          group.add(handle);
+
+          const collar = mkPart(0.12, 0.1, 0.12, collarMat);
+          collar.position.set(0, 0.52, 0);
+          group.add(collar);
+
+          const headMid = mkPart(0.1, 0.11, 0.34, headMat);
+          headMid.position.set(0, 0.56, 0);
+          group.add(headMid);
+
+          const tipFront = mkPart(0.09, 0.1, 0.16, headMat);
+          tipFront.position.set(0, 0.5, -0.22);
+          tipFront.rotation.x = 0.42;
+          group.add(tipFront);
+
+          const tipBack = mkPart(0.09, 0.1, 0.16, headMat);
+          tipBack.position.set(0, 0.5, 0.22);
+          tipBack.rotation.x = -0.42;
+          group.add(tipBack);
+
+          group.rotation.x = -0.75;
+        } else if (mode === 'road') {
+          // 3D Voxel Road-Builder Staff / Trowel with glowing crystal lantern tip
+          const handleMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
+          const ringMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.3, metalness: 0.5 });
+          const roadObj = ROADS.find(r => r.id === state.roadBrushStyle) || ROADS[0];
+          const gemColor = roadObj.id === 'crystal' ? 0x38bdf8 : roadObj.id === 'timber' ? 0xd97706 : 0xe2e8f0;
+          const gemMat = new THREE.MeshStandardMaterial({
+            color: gemColor,
+            roughness: 0.25,
+            metalness: 0.2,
+            emissive: gemColor,
+            emissiveIntensity: 0.45
+          });
+
+          const shaft = mkPart(0.07, 0.78, 0.07, handleMat);
+          shaft.position.set(0, 0.2, 0);
+          group.add(shaft);
+
+          const ring = mkPart(0.16, 0.08, 0.16, ringMat);
+          ring.position.set(0, 0.56, 0);
+          group.add(ring);
+
+          const head = mkPart(0.22, 0.22, 0.22, gemMat);
+          head.position.set(0, 0.7, 0);
+          head.rotation.set(0.4, 0.6, 0.4);
+          group.add(head);
+
+          group.rotation.x = -0.65;
+        } else {
+          // Build Mode: Actual textured mini 3D block matching selected hotbar slot
+          const bId = blockId || HOTBAR_ITEMS[state.selectedSlot] || 'PLANKS';
+          const mat = buildMaterialSet(bId);
+          const blockMesh = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), mat);
+          blockMesh.castShadow = true;
+          blockMesh.position.set(0, -0.02, -0.14);
+          blockMesh.rotation.set(0.2, 0.45, 0.1);
+          group.add(blockMesh);
+        }
+
+        return group;
+      }
+
+      function updateHeldItemVisual() {
+        const ch = CHARACTERS.find(c => c.id === state.characterId) || CHARACTERS[0];
+        const blockId = HOTBAR_ITEMS[state.selectedSlot] || 'PLANKS';
+
+        // Update 3rd-person character hand item
+        if (player.parts.heldItemMount) {
+          while (player.parts.heldItemMount.children.length) {
+            player.parts.heldItemMount.remove(player.parts.heldItemMount.children[0]);
+          }
+          const tool3p = createHeldToolGroup(state.actionMode, blockId, ch.colors.accent);
+          player.parts.heldItemMount.add(tool3p);
+        }
+
+        // Update 1st-person viewmodel item
+        while (fpHandGroup.children.length) {
+          fpHandGroup.remove(fpHandGroup.children[0]);
+        }
+        const tool1p = createHeldToolGroup(state.actionMode, blockId, ch.colors.accent);
+        tool1p.scale.setScalar(0.85);
+        tool1p.rotation.y = -0.35;
+        fpHandGroup.add(tool1p);
+      }
+
+      function buildCharacterMesh(charId) {
+        const ch = CHARACTERS.find(c => c.id === charId) || CHARACTERS[0];
+        while (player.mesh.children.length) player.mesh.remove(player.mesh.children[0]);
+
+        const mk = (w, h, d, color) => {
+          const m = new THREE.Mesh(
+            new THREE.BoxGeometry(w, h, d),
+            new THREE.MeshStandardMaterial({ color, roughness: 0.72 })
+          );
+          m.castShadow = true;
+          m.receiveShadow = true;
+          return m;
+        };
+
+        // Torso
+        const torso = mk(0.56, 0.72, 0.3, ch.colors.shirt);
+        torso.position.y = 1.05;
+        player.mesh.add(torso);
+
+        // Belt / Accent
+        const belt = mk(0.58, 0.12, 0.32, ch.colors.accent);
+        belt.position.y = 0.75;
+        player.mesh.add(belt);
+
+        // Head Group
+        const headGroup = new THREE.Group();
+        headGroup.position.y = 1.66;
+        const head = mk(0.5, 0.5, 0.5, ch.colors.skin);
+        headGroup.add(head);
+
+        // Hair / Hat
+        const hair = mk(0.54, 0.18, 0.54, ch.colors.hair);
+        hair.position.y = 0.22;
+        headGroup.add(hair);
+
+        if (charId === 'alex' || charId === 'noah') {
+          const brim = mk(0.68, 0.08, 0.68, ch.colors.hat);
+          brim.position.y = 0.27;
+          headGroup.add(brim);
+          const crown = mk(0.46, 0.18, 0.46, ch.colors.hat);
+          crown.position.y = 0.38;
+          headGroup.add(crown);
+        } else if (charId === 'luna') {
+          const brim = mk(0.74, 0.06, 0.74, ch.colors.hat);
+          brim.position.y = 0.26;
+          headGroup.add(brim);
+          const cone = mk(0.36, 0.34, 0.36, ch.colors.hat);
+          cone.position.y = 0.44;
+          headGroup.add(cone);
+          const tip = mk(0.18, 0.22, 0.18, ch.colors.accent);
+          tip.position.y = 0.66;
+          headGroup.add(tip);
+        } else {
+          // Rin's headband
+          const band = mk(0.54, 0.1, 0.54, ch.colors.hat);
+          band.position.y = 0.15;
+          headGroup.add(band);
+        }
+
+        // Eyes (facing -Z local forward)
+        const eyeL = mk(0.08, 0.09, 0.04, 0x0f172a);
+        eyeL.position.set(-0.11, 0.02, -0.25);
+        const eyeR = mk(0.08, 0.09, 0.04, 0x0f172a);
+        eyeR.position.set(0.11, 0.02, -0.25);
+        headGroup.add(eyeL, eyeR);
+        player.mesh.add(headGroup);
+
+        // Arms
+        const armL = new THREE.Group();
+        armL.position.set(-0.4, 1.36, 0);
+        const armLMesh = mk(0.22, 0.66, 0.22, ch.colors.shirt);
+        armLMesh.position.y = -0.28;
+        armL.add(armLMesh);
+
+        const armR = new THREE.Group();
+        armR.position.set(0.4, 1.36, 0);
+        const armRMesh = mk(0.22, 0.66, 0.22, ch.colors.shirt);
+        armRMesh.position.y = -0.28;
+        const heldItemMount = new THREE.Group();
+        heldItemMount.position.set(0, -0.56, -0.1);
+        armR.add(armRMesh, heldItemMount);
+        player.mesh.add(armL, armR);
+
+        // Legs
+        const legL = new THREE.Group();
+        legL.position.set(-0.15, 0.68, 0);
+        const legLMesh = mk(0.24, 0.68, 0.24, ch.colors.pants);
+        legLMesh.position.y = -0.34;
+        legL.add(legLMesh);
+
+        const legR = new THREE.Group();
+        legR.position.set(0.15, 0.68, 0);
+        const legRMesh = mk(0.24, 0.68, 0.24, ch.colors.pants);
+        legRMesh.position.y = -0.34;
+        legR.add(legRMesh);
+        player.mesh.add(legL, legR);
+
+        player.parts = { headGroup, armL, armR, legL, legR, heldItemMount };
+        updateHeldItemVisual();
+        updateCameraVisibility();
+      }
+
+      function spawnPlayerAtRoadStart() {
+        const startPt = state.roadWaypoints[0] || { x: 0, y: 10, z: 0 };
+        const nextPt = state.roadWaypoints[3] || { x: 2, y: 10, z: 0 };
+        player.pos.set(startPt.x, getTopSolidY(Math.round(startPt.x), Math.round(startPt.z)) + 0.55, startPt.z);
+        player.vel.set(0, 0, 0);
+        player.yaw = Math.atan2(startPt.x - nextPt.x, startPt.z - nextPt.z);
+        state.autoWalkIdx = 0;
+      }
+
+      function updateCameraVisibility() {
+        player.mesh.visible = state.cameraMode === 'third';
+        fpHandGroup.visible = state.cameraMode === 'first' && !state.studioOpen;
+        document.getElementById('crosshair').style.display = state.cameraMode === 'first' && !state.studioOpen ? 'block' : 'none';
+        document.getElementById('game-container').classList.toggle('fps-mode', state.cameraMode === 'first');
+      }
+
+      // ============================================================
+      // 10. LIGHTING & TIME OF DAY SYSTEM
+      // ============================================================
+      function setTimeMode(mode, silent = false) {
+        state.timeMode = mode;
+        const labelMap = { day: '☀️ 晴昼', sunset: '🌇 暮色', night: '🌙 星夜', auto: '🔄 昼夜循环' };
+        const btn = document.getElementById('btn-time-mode');
+        if (btn) btn.textContent = labelMap[mode] || '☀️ 晴昼';
+        if (mode === 'day') state.timeAngle = 1.05;
+        else if (mode === 'sunset') state.timeAngle = 0.22;
+        else if (mode === 'night') state.timeAngle = -0.45;
+        applyLighting();
+        if (!silent) showToast(`光照已切换：${labelMap[mode]}`);
+      }
+
+      function applyLighting() {
+        const biome = BIOMES.find(b => b.id === state.biomeId) || BIOMES[0];
+        const sunY = Math.sin(state.timeAngle);
+        const sunX = Math.cos(state.timeAngle);
+
+        sunLight.position.set(sunX * 45, Math.max(8, Math.abs(sunY) * 48), 22);
+        sunMesh.position.set(sunX * 85, sunY * 75, -35);
+
+        const dayColor = new THREE.Color(biome.skyDay);
+        const sunsetColor = new THREE.Color(biome.skySunset);
+        const nightColor = new THREE.Color(biome.skyNight);
+
+        let skyColor;
+        if (sunY >= 0.35) {
+          skyColor = dayColor.clone();
+          sunLight.intensity = 1.35;
+          sunLight.color.setHex(0xfffbeb);
+          hemiLight.intensity = 0.72;
+          sunMesh.material.color.setHex(0xfef08a);
+        } else if (sunY >= -0.05) {
+          const t = (sunY + 0.05) / 0.4;
+          skyColor = sunsetColor.clone().lerp(dayColor, t);
+          sunLight.intensity = 0.75 + t * 0.6;
+          sunLight.color.setHex(0xfdba74);
+          hemiLight.intensity = 0.55;
+          sunMesh.material.color.setHex(0xfb923c);
+        } else {
+          const t = Math.min(1, (-sunY - 0.05) / 0.35);
+          skyColor = sunsetColor.clone().lerp(nightColor, t);
+          sunLight.intensity = 0.32;
+          sunLight.color.setHex(0x93c5fd);
+          hemiLight.intensity = 0.36;
+          sunMesh.material.color.setHex(0xe2e8f0);
+        }
+
+        scene.background = skyColor;
+        scene.fog.color.copy(skyColor);
+      }
+
+      // ============================================================
+      // 11. MINIMAP RENDERER
+      // ============================================================
+      const minimapCanvas = document.getElementById('minimap');
+      const minimapCtx = minimapCanvas.getContext('2d');
+
+      function drawMinimap() {
+        const w = minimapCanvas.width;
+        const h = minimapCanvas.height;
+        minimapCtx.fillStyle = '#0f172a';
+        minimapCtx.fillRect(0, 0, w, h);
+
+        const scale = w / WORLD_SIZE;
+        for (let x = -HALF_WORLD; x < HALF_WORLD; x++) {
+          for (let z = -HALF_WORLD; z < HALF_WORLD; z++) {
+            const topY = getTopSolidY(x, z);
+            const water = getVoxel(x, WATER_LEVEL, z);
+            const block = (water === 'WATER' && topY < WATER_LEVEL) ? 'WATER' : getVoxel(x, topY, z);
+            minimapCtx.fillStyle = block && BLOCKS[block] ? BLOCKS[block].color : '#1e293b';
+            minimapCtx.fillRect((x + HALF_WORLD) * scale, (z + HALF_WORLD) * scale, Math.ceil(scale), Math.ceil(scale));
+          }
+        }
+
+        // Highlight road waypoints
+        if (state.roadWaypoints.length > 1) {
+          minimapCtx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+          minimapCtx.lineWidth = 1.5;
+          minimapCtx.beginPath();
+          state.roadWaypoints.forEach((pt, idx) => {
+            const px = (pt.x + HALF_WORLD) * scale;
+            const pz = (pt.z + HALF_WORLD) * scale;
+            if (idx === 0) minimapCtx.moveTo(px, pz);
+            else minimapCtx.lineTo(px, pz);
+          });
+          minimapCtx.stroke();
+        }
+      }
+
+      function updateMinimapPlayer() {
+        // Redraw player marker overlay cheaply on top of cached map
+        drawMinimap();
+        const w = minimapCanvas.width;
+        const scale = w / WORLD_SIZE;
+        const px = (player.pos.x + HALF_WORLD) * scale;
+        const pz = (player.pos.z + HALF_WORLD) * scale;
+
+        minimapCtx.save();
+        minimapCtx.translate(px, pz);
+        minimapCtx.rotate(-player.yaw);
+        minimapCtx.fillStyle = '#ef4444';
+        minimapCtx.strokeStyle = '#ffffff';
+        minimapCtx.lineWidth = 1.2;
+        minimapCtx.beginPath();
+        minimapCtx.moveTo(0, -5);
+        minimapCtx.lineTo(4, 4);
+        minimapCtx.lineTo(0, 2);
+        minimapCtx.lineTo(-4, 4);
+        minimapCtx.closePath();
+        minimapCtx.fill();
+        minimapCtx.stroke();
+        minimapCtx.restore();
+      }
+
+      // ============================================================
+      // 12. INTERACTION: RAYCASTING, BREAK, BUILD & PAVING ROADS
+      // ============================================================
+      const raycaster = new THREE.Raycaster();
+      const pointerNDC = new THREE.Vector2(0, 0);
+      let hoveredHit = null;
+
+      function updateHoverTarget(clientX, clientY) {
+        if (state.studioOpen) {
+          highlightBox.visible = false;
+          hoveredHit = null;
+          return;
+        }
+        if (state.cameraMode === 'first') {
+          pointerNDC.set(0, 0);
+        } else if (clientX !== undefined) {
+          const rect = renderer.domElement.getBoundingClientRect();
+          pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+          pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+        }
+
+        const ch = CHARACTERS.find(c => c.id === state.characterId) || CHARACTERS[0];
+        raycaster.setFromCamera(pointerNDC, camera);
+        raycaster.far = state.cameraMode === 'first' ? ch.reach : ch.reach + player.camDist + 4;
+
+        const hits = raycaster.intersectObjects(pickableMeshes, false);
+        if (hits.length > 0) {
+          const hit = hits[0];
+          const coordsList = instanceLookup.get(hit.object.uuid);
+          if (coordsList && hit.instanceId !== undefined && coordsList[hit.instanceId]) {
+            const voxel = coordsList[hit.instanceId];
+            hoveredHit = {
+              x: voxel.x,
+              y: voxel.y,
+              z: voxel.z,
+              normal: hit.face ? hit.face.normal.clone() : new THREE.Vector3(0, 1, 0),
+              blockType: hit.object.userData.blockType
+            };
+            highlightBox.position.set(voxel.x, voxel.y, voxel.z);
+            highlightBox.material.color.setHex(
+              state.actionMode === 'mine' ? 0xf87171 : state.actionMode === 'road' ? 0x34d399 : 0x38bdf8
+            );
+            highlightBox.visible = true;
+            return;
+          }
+        }
+        hoveredHit = null;
+        highlightBox.visible = false;
+      }
+
+      function updateUndoUI() {
+        const btn = document.getElementById('btn-undo');
+        if (!btn) return;
+        const count = state.undoStack.length;
+        btn.disabled = count === 0;
+        btn.textContent = count > 0 ? `↩️ 撤销(${count})` : '↩️ 撤销(Z)';
+      }
+
+      function applyVoxelBatchWithUndo(changes, label) {
+        const recorded = [];
+        changes.forEach(c => {
+          if (c.x < -HALF_WORLD || c.x >= HALF_WORLD || c.z < -HALF_WORLD || c.z >= HALF_WORLD || c.y < 0 || c.y > 24) return;
+          const prevType = getVoxel(c.x, c.y, c.z);
+          if (prevType === c.type) return;
+          setVoxel(c.x, c.y, c.z, c.type);
+          recorded.push({ x: c.x, y: c.y, z: c.z, prevType, newType: c.type });
+        });
+        if (recorded.length > 0) {
+          state.undoStack.push({ changes: recorded, label });
+          if (state.undoStack.length > 60) state.undoStack.shift();
+          updateUndoUI();
+          rebuildWorldMeshes();
+          return true;
+        }
+        return false;
+      }
+
+      function undoLastAction() {
+        if (state.studioOpen) return;
+        if (state.undoStack.length === 0) {
+          showToast('当前没有可撤销的操作');
+          return;
+        }
+        const entry = state.undoStack.pop();
+        entry.changes.forEach(c => {
+          setVoxel(c.x, c.y, c.z, c.prevType);
+        });
+        const sample = entry.changes[0];
+        if (sample) {
+          const color = (sample.prevType && BLOCKS[sample.prevType]) ? BLOCKS[sample.prevType].color : '#94a3b8';
+          spawnBlockBurst(sample.x, sample.y, sample.z, color);
+        }
+        sound.playUndo();
+        rebuildWorldMeshes();
+        updateUndoUI();
+        showToast(`↩️ 已撤销：${entry.label}`);
+      }
+
+      // Compute smart build target right in front of the player (no mouse click required!)
+      function getFrontBuildTarget() {
+        // Use character facing in 3rd-person, or camera yaw in 1st-person
+        const facingYaw = state.cameraMode === 'third' ? player.mesh.rotation.y : player.yaw;
+        const dirX = -Math.sin(facingYaw);
+        const dirZ = -Math.cos(facingYaw);
+
+        const tx = Math.round(player.pos.x + dirX * 2.0);
+        const tz = Math.round(player.pos.z + dirZ * 2.0);
+        if (tx < -HALF_WORLD || tx >= HALF_WORLD || tz < -HALF_WORLD || tz >= HALF_WORLD) return null;
+
+        // Place at player's foot level, stacking upward if that cell is already solid
+        let ty = Math.max(1, Math.min(23, Math.round(player.pos.y)));
+        for (let step = 0; step < 4; step++) {
+          const b = getVoxel(tx, ty, tz);
+          if (!b || !BLOCKS[b].solid) break;
+          ty++;
+        }
+        if (ty > 23) return null;
+
+        // Avoid placing directly inside the player's own column
+        const distToPlayer = Math.hypot(tx - player.pos.x, tz - player.pos.z);
+        if (distToPlayer < 0.75 && ty >= Math.floor(player.pos.y) && ty <= Math.floor(player.pos.y + 1.6)) {
+          return null;
+        }
+        return { x: tx, y: ty, z: tz };
+      }
+
+      function quickBuildInFront() {
+        if (state.studioOpen) return;
+        sound.init();
+        const target = getFrontBuildTarget();
+        if (!target) {
+          showToast('前方位置无法建造，请稍微移动一步');
+          return;
+        }
+        player.swingTimer = 0.25;
+
+        if (state.actionMode === 'road') {
+          const roadObj = ROADS.find(r => r.id === state.roadBrushStyle) || ROADS[0];
+          const roadY = Math.max(1, target.y - 1);
+          const batch = [];
+          for (let dx = -1; dx <= 1; dx++) {
+            for (let dz = -1; dz <= 1; dz++) {
+              const rx = target.x + dx;
+              const rz = target.z + dz;
+              batch.push({ x: rx, y: roadY, z: rz, type: roadObj.blockType });
+              for (let cy = roadY + 1; cy <= roadY + 3; cy++) {
+                batch.push({ x: rx, y: cy, z: rz, type: null });
+              }
+            }
+          }
+          if (applyVoxelBatchWithUndo(batch, `铺设${roadObj.name}`)) {
+            spawnBlockBurst(target.x, roadY + 0.5, target.z, BLOCKS[roadObj.blockType].color);
+            sound.playPave();
+          }
+        } else {
+          const placeType = HOTBAR_ITEMS[state.selectedSlot] || 'PLANKS';
+          if (applyVoxelBatchWithUndo([{ x: target.x, y: target.y, z: target.z, type: placeType }], `建造${BLOCKS[placeType].name}`)) {
+            spawnBlockBurst(target.x, target.y, target.z, BLOCKS[placeType].color);
+            sound.playPlace();
+          }
+        }
+      }
+
+      function executeBlockAction(forceRightClick = false) {
+        if (!hoveredHit || state.studioOpen) return;
+        const { x, y, z, normal, blockType } = hoveredHit;
+        player.swingTimer = 0.25;
+
+        const effectiveMode = forceRightClick ? 'build' : state.actionMode;
+
+        if (effectiveMode === 'mine') {
+          if (y <= 0) {
+            showToast('已到达基岩层，无法继续下挖');
+            return;
+          }
+          if (applyVoxelBatchWithUndo([{ x, y, z, type: null }], `挖掘${BLOCKS[blockType]?.name || '方块'}`)) {
+            spawnBlockBurst(x, y, z, BLOCKS[blockType]?.color || '#94a3b8');
+            sound.playBreak();
+          }
+        } else if (effectiveMode === 'build') {
+          const nx = x + Math.round(normal.x);
+          const ny = y + Math.round(normal.y);
+          const nz = z + Math.round(normal.z);
+          const distToPlayer = Math.hypot(nx - player.pos.x, nz - player.pos.z);
+          if (distToPlayer < 0.75 && ny >= Math.floor(player.pos.y) && ny <= Math.floor(player.pos.y + 1.6)) {
+            showToast('无法在角色所站位置放置方块');
+            return;
+          }
+          const placeType = HOTBAR_ITEMS[state.selectedSlot] || 'PLANKS';
+          if (applyVoxelBatchWithUndo([{ x: nx, y: ny, z: nz, type: placeType }], `建造${BLOCKS[placeType].name}`)) {
+            spawnBlockBurst(nx, ny, nz, BLOCKS[placeType].color);
+            sound.playPlace();
+          }
+        } else if (effectiveMode === 'road') {
+          const roadObj = ROADS.find(r => r.id === state.roadBrushStyle) || ROADS[0];
+          const batch = [];
+          for (let dx = -1; dx <= 1; dx++) {
+            for (let dz = -1; dz <= 1; dz++) {
+              const rx = x + dx;
+              const rz = z + dz;
+              batch.push({ x: rx, y, z: rz, type: roadObj.blockType });
+              for (let cy = y + 1; cy <= y + 3; cy++) {
+                batch.push({ x: rx, y: cy, z: rz, type: null });
+              }
+            }
+          }
+          if (applyVoxelBatchWithUndo(batch, `铺设${roadObj.name}`)) {
+            spawnBlockBurst(x, y + 0.5, z, BLOCKS[roadObj.blockType].color);
+            sound.playPave();
+          }
+        }
+      }
+
+      // ============================================================
+      // 13. INPUT HANDLING (MOUSE DRAG, WHEEL, KEYBOARD & TOUCH)
+      // ============================================================
+      let cameraPointerId = null;
+      let pointerMoved = false;
+      let downX = 0, downY = 0;
+      let lastX = 0, lastY = 0;
+
+      renderer.domElement.addEventListener('pointerdown', (e) => {
+        if (state.studioOpen) return;
+        if (cameraPointerId !== null) return; // Ignore extra touches if already dragging camera
+        sound.init();
+        cameraPointerId = e.pointerId;
+        pointerMoved = false;
+        downX = lastX = e.clientX;
+        downY = lastY = e.clientY;
+        updateHoverTarget(e.clientX, e.clientY);
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (state.studioOpen) return;
+        if (cameraPointerId !== null && e.pointerId === cameraPointerId) {
+          const dx = e.clientX - lastX;
+          const dy = e.clientY - lastY;
+          if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) pointerMoved = true;
+          player.yaw -= dx * 0.0055;
+          player.pitch = Math.max(-1.25, Math.min(1.15, player.pitch - dy * 0.005));
+          lastX = e.clientX;
+          lastY = e.clientY;
+        } else if (cameraPointerId === null && e.pointerType === 'mouse') {
+          updateHoverTarget(e.clientX, e.clientY);
+        }
+      });
+
+      function endCameraPointer(e, allowTapAction) {
+        if (cameraPointerId === null || e.pointerId !== cameraPointerId) return;
+        cameraPointerId = null;
+        if (allowTapAction && !pointerMoved && !state.studioOpen) {
+          updateHoverTarget(e.clientX, e.clientY);
+          executeBlockAction(e.button === 2);
+        }
+      }
+
+      window.addEventListener('pointerup', (e) => endCameraPointer(e, true));
+      window.addEventListener('pointercancel', (e) => endCameraPointer(e, false));
+
+      renderer.domElement.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+      });
+
+      renderer.domElement.addEventListener('wheel', (e) => {
+        if (state.studioOpen) return;
+        if (state.cameraMode === 'third') {
+          player.camDist = Math.max(3.2, Math.min(14, player.camDist + e.deltaY * 0.006));
+        } else {
+          const dir = e.deltaY > 0 ? 1 : -1;
+          selectHotbarSlot((state.selectedSlot + dir + HOTBAR_ITEMS.length) % HOTBAR_ITEMS.length);
+        }
+      }, { passive: true });
+
+      window.addEventListener('keydown', (e) => {
+        if (state.studioOpen) return;
+        sound.init();
+        state.keys[e.code] = true;
+
+        if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+          if (state.autoWalk) toggleAutoWalk(false);
+        }
+
+        if (e.code === 'Space') {
+          const now = performance.now();
+          if (now - state.lastSpaceTime < 280) {
+            toggleFlyMode();
+          } else if (player.onGround && !state.flyMode) {
+            const ch = CHARACTERS.find(c => c.id === state.characterId) || CHARACTERS[0];
+            player.vel.y = ch.jump;
+            player.onGround = false;
+            sound.playJump();
+          }
+          state.lastSpaceTime = now;
+        } else if (e.code === 'KeyV') {
+          toggleCameraMode();
+        } else if (e.code === 'KeyT') {
+          cycleTimeMode();
+        } else if (e.code === 'KeyR') {
+          toggleAutoWalk();
+        } else if (e.code === 'KeyF') {
+          quickBuildInFront();
+        } else if (e.code === 'KeyZ') {
+          if (e.ctrlKey || e.metaKey) e.preventDefault();
+          undoLastAction();
+        } else if (e.code.startsWith('Digit')) {
+          const num = parseInt(e.code.replace('Digit', ''), 10);
+          if (num >= 1 && num <= HOTBAR_ITEMS.length) selectHotbarSlot(num - 1);
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        state.keys[e.code] = false;
+      });
+
+      // ============================================================
+      // 14. PHYSICS, COLLISION & AUTO-WALK ALONG SELECTED ROAD
+      // ============================================================
+      function isSolidAt(x, y, z) {
+        const b = getVoxel(Math.round(x), Math.round(y), Math.round(z));
+        return !!(b && BLOCKS[b].solid);
+      }
+
+      // Check full player cylinder/AABB footprint (radius 0.34) so character never clips inside blocks
+      function collidesAt(cx, footY, cz) {
+        const r = 0.34;
+        const sampleHeights = [footY + 0.15, footY + 0.9, footY + 1.65];
+        const offsets = [[-r, -r], [r, -r], [-r, r], [r, r]];
+        for (let hi = 0; hi < sampleHeights.length; hi++) {
+          const wy = sampleHeights[hi];
+          for (let oi = 0; oi < offsets.length; oi++) {
+            if (isSolidAt(cx + offsets[oi][0], wy, cz + offsets[oi][1])) return true;
+          }
+        }
+        return false;
+      }
+
+      // Find highest solid ground directly BELOW player's feet (never snaps up to tree canopies/roofs!)
+      function getGroundBelow(cx, footY, cz) {
+        const r = 0.28;
+        const offsets = [[0, 0], [-r, -r], [r, -r], [-r, r], [r, r]];
+        const startY = Math.min(24, Math.floor(footY + 0.35));
+        let bestGround = 0.5;
+        for (let oi = 0; oi < offsets.length; oi++) {
+          const gx = Math.round(cx + offsets[oi][0]);
+          const gz = Math.round(cz + offsets[oi][1]);
+          for (let y = startY; y >= 0; y--) {
+            const b = getVoxel(gx, y, gz);
+            if (b && BLOCKS[b].solid) {
+              const topSurface = y + 0.5;
+              if (topSurface > bestGround) bestGround = topSurface;
+              break;
+            }
+          }
+        }
+        return bestGround;
+      }
+
+      function updatePlayer(dt) {
+        if (state.studioOpen) return;
+        const ch = CHARACTERS.find(c => c.id === state.characterId) || CHARACTERS[0];
+        let moveX = 0, moveZ = 0;
+
+        if (state.autoWalk && state.roadWaypoints.length > 1) {
+          const target = state.roadWaypoints[state.autoWalkIdx];
+          const dx = target.x - player.pos.x;
+          const dz = target.z - player.pos.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 0.85) {
+            state.autoWalkIdx = (state.autoWalkIdx + 1) % state.roadWaypoints.length;
+          } else {
+            moveX = dx / dist;
+            moveZ = dz / dist;
+            const targetYaw = Math.atan2(-moveX, -moveZ);
+            let diff = targetYaw - player.yaw;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            player.yaw += diff * Math.min(1, dt * 3.5);
+          }
+        } else {
+          const forward = (state.keys['KeyW'] || state.keys['ArrowUp'] ? 1 : 0) - (state.keys['KeyS'] || state.keys['ArrowDown'] ? 1 : 0);
+          const strafe = (state.keys['KeyD'] || state.keys['ArrowRight'] ? 1 : 0) - (state.keys['KeyA'] || state.keys['ArrowLeft'] ? 1 : 0);
+          if (forward !== 0 || strafe !== 0) {
+            const sinY = Math.sin(player.yaw);
+            const cosY = Math.cos(player.yaw);
+            moveX = -sinY * forward + cosY * strafe;
+            moveZ = -cosY * forward - sinY * strafe;
+            const len = Math.hypot(moveX, moveZ) || 1;
+            moveX /= len;
+            moveZ /= len;
+          }
+        }
+
+        const sprintMult = (state.keys['ShiftLeft'] || state.keys['ShiftRight']) ? 1.45 : 1.0;
+        const speed = (state.autoWalk ? ch.speed * 0.68 : ch.speed) * sprintMult;
+
+        // Horizontal movement with full AABB collision + smooth 1-block auto step-up
+        const nextX = player.pos.x + moveX * speed * dt;
+        const nextZ = player.pos.z + moveZ * speed * dt;
+        const bound = HALF_WORLD - 1.5;
+
+        const clampedX = Math.max(-bound, Math.min(bound, nextX));
+        const clampedZ = Math.max(-bound, Math.min(bound, nextZ));
+
+        if (!collidesAt(clampedX, player.pos.y, player.pos.z)) {
+          player.pos.x = clampedX;
+        } else if (player.onGround && !collidesAt(clampedX, player.pos.y + 1.02, player.pos.z)) {
+          player.pos.x = clampedX;
+          player.pos.y += 1.02;
+        }
+
+        if (!collidesAt(player.pos.x, player.pos.y, clampedZ)) {
+          player.pos.z = clampedZ;
+        } else if (player.onGround && !collidesAt(player.pos.x, player.pos.y + 1.02, clampedZ)) {
+          player.pos.z = clampedZ;
+          player.pos.y += 1.02;
+        }
+
+        // Vertical Physics (ceiling check + ground-below check)
+        if (state.flyMode) {
+          const flyUp = (state.keys['Space'] ? 1 : 0) - (state.keys['KeyQ'] || state.keys['ControlLeft'] ? 1 : 0);
+          player.vel.y = flyUp * 8.5;
+          const targetY = Math.max(1.5, Math.min(24, player.pos.y + player.vel.y * dt));
+          if (!collidesAt(player.pos.x, targetY, player.pos.z)) player.pos.y = targetY;
+          player.onGround = false;
+        } else {
+          player.vel.y -= 24 * dt;
+          const nextY = player.pos.y + player.vel.y * dt;
+          if (player.vel.y > 0 && collidesAt(player.pos.x, nextY, player.pos.z)) {
+            player.vel.y = 0;
+          } else {
+            const groundY = getGroundBelow(player.pos.x, player.pos.y, player.pos.z);
+            if (nextY <= groundY) {
+              player.pos.y = groundY;
+              player.vel.y = 0;
+              player.onGround = true;
+            } else {
+              player.pos.y = nextY;
+              player.onGround = false;
+            }
+          }
+        }
+
+        // Character Animation
+        const isMoving = Math.hypot(moveX, moveZ) > 0.05;
+        player.mesh.position.copy(player.pos);
+        if (isMoving && state.cameraMode === 'third') {
+          const faceYaw = Math.atan2(-moveX, -moveZ);
+          let diff = faceYaw - player.mesh.rotation.y;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          player.mesh.rotation.y += diff * Math.min(1, dt * 12);
+        } else {
+          player.mesh.rotation.y = player.yaw;
+        }
+
+        if (isMoving && player.onGround) {
+          player.walkCycle += dt * 11 * sprintMult;
+          sound.playStep();
+        } else {
+          player.walkCycle *= 0.85;
+        }
+
+        const swing = Math.sin(player.walkCycle) * 0.65;
+        if (player.parts.legL) {
+          player.parts.legL.rotation.x = swing;
+          player.parts.legR.rotation.x = -swing;
+          player.parts.armL.rotation.x = -swing * 0.8;
+          if (player.swingTimer > 0) {
+            player.swingTimer -= dt;
+            const swingWave = Math.sin((player.swingTimer / 0.25) * Math.PI);
+            player.parts.armR.rotation.x = -1.45 * swingWave;
+            fpHandGroup.position.set(0.46 - swingWave * 0.12, -0.38 - swingWave * 0.08, -0.72 - swingWave * 0.14);
+            fpHandGroup.rotation.x = -swingWave * 0.85;
+          } else {
+            // Keep right arm slightly raised forward so held tool is clearly visible!
+            player.parts.armR.rotation.x = -0.32 + swing * 0.45;
+            const bobX = Math.cos(player.walkCycle * 0.5) * 0.025;
+            const bobY = Math.abs(Math.sin(player.walkCycle)) * 0.03;
+            fpHandGroup.position.set(0.46 + bobX, -0.38 - bobY, -0.72);
+            fpHandGroup.rotation.x = 0;
+          }
+        }
+
+        // Update Camera (with Third-Person Spring-Arm Occlusion Prevention!)
+        if (state.cameraMode === 'first') {
+          camera.position.set(player.pos.x, player.pos.y + 1.72, player.pos.z);
+          const lookTarget = new THREE.Vector3(
+            player.pos.x - Math.sin(player.yaw) * Math.cos(player.pitch) * 10,
+            player.pos.y + 1.72 + Math.sin(player.pitch) * 10,
+            player.pos.z - Math.cos(player.yaw) * Math.cos(player.pitch) * 10
+          );
+          camera.lookAt(lookTarget);
+        } else {
+          const focus = new THREE.Vector3(player.pos.x, player.pos.y + 1.55, player.pos.z);
+          const idealOffset = new THREE.Vector3(
+            Math.sin(player.yaw) * Math.cos(player.pitch) * player.camDist,
+            -Math.sin(player.pitch) * player.camDist + 1.15,
+            Math.cos(player.yaw) * Math.cos(player.pitch) * player.camDist
+          );
+          if (idealOffset.y < 0.2) idealOffset.y = 0.2;
+
+          const desiredDist = idealOffset.length();
+          const rayDir = idealOffset.clone().normalize();
+
+          // Cast ray from character shoulders to desired camera position so blocks NEVER cover the character
+          camRaycaster.set(focus, rayDir);
+          camRaycaster.near = 0.2;
+          camRaycaster.far = desiredDist + 0.35;
+          const camHits = camRaycaster.intersectObjects(pickableMeshes, false);
+
+          let safeDist = desiredDist;
+          for (let i = 0; i < camHits.length; i++) {
+            const bType = camHits[i].object.userData.blockType;
+            if (bType && !BLOCKS[bType].transparent) {
+              safeDist = Math.max(1.35, camHits[i].distance - 0.55);
+              break;
+            }
+          }
+
+          // Instant pull-in when blocked, smooth ease-out when clear
+          if (safeDist < player.smoothCamDist) {
+            player.smoothCamDist = safeDist;
+          } else {
+            player.smoothCamDist += (safeDist - player.smoothCamDist) * Math.min(1, dt * 8);
+          }
+
+          camera.position.copy(focus).addScaledVector(rayDir, player.smoothCamDist);
+          camera.lookAt(focus);
+        }
+
+        document.getElementById('hud-coords').textContent = `${Math.round(player.pos.x)}, ${Math.round(player.pos.y)}, ${Math.round(player.pos.z)}`;
+      }
+
+      // ============================================================
+      // 15. UI RENDERING, STUDIO SELECTOR & HUD CONTROLS
+      // ============================================================
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        document.getElementById('toast-text').textContent = msg;
+        el.classList.remove('hidden');
+        el.classList.remove('toast-anim');
+        void el.offsetWidth;
+        el.classList.add('toast-anim');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+      }
+
+      function updateHUDLabels() {
+        const b = BIOMES.find(x => x.id === state.biomeId) || BIOMES[0];
+        const c = CHARACTERS.find(x => x.id === state.characterId) || CHARACTERS[0];
+        const r = ROADS.find(x => x.id === state.roadId) || ROADS[0];
+        document.getElementById('hud-biome-icon').textContent = b.icon;
+        document.getElementById('hud-biome-name').textContent = b.name;
+        document.getElementById('hud-char-path').textContent = `${c.name.split(' ').pop()} · ${r.name}`;
+        document.getElementById('studio-summary').textContent = `已选：${b.name} · ${c.name} · ${r.name}`;
+      }
+
+      function renderStudioChoices() {
+        // Biomes
+        const biomeGrid = document.getElementById('biome-grid');
+        biomeGrid.innerHTML = BIOMES.map(b => `
+          <button data-biome="${b.id}" class="choice-card text-left p-3 rounded-2xl border border-white/15 bg-gradient-to-br ${b.gradient} ${state.biomeId === b.id ? 'selected' : ''}">
+            <div class="flex items-center justify-between">
+              <span class="text-2xl">${b.icon}</span>
+              ${state.biomeId === b.id ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-sky-500 text-white font-bold">当前</span>' : ''}
+            </div>
+            <div class="font-bold text-sm text-white mt-2">${b.name}</div>
+            <div class="text-[11px] text-slate-300 mt-0.5 leading-snug">${b.subtitle}</div>
+          </button>
+        `).join('');
+
+        biomeGrid.querySelectorAll('[data-biome]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.biomeId = btn.dataset.biome;
+            sound.playSwitch();
+            generateWorld(state.biomeId, state.roadId);
+            renderStudioChoices();
+            updateHUDLabels();
+          });
+        });
+
+        // Characters
+        const charGrid = document.getElementById('character-grid');
+        charGrid.innerHTML = CHARACTERS.map(c => `
+          <button data-char="${c.id}" class="choice-card text-left p-3 rounded-2xl border border-white/15 bg-slate-800/55 ${state.characterId === c.id ? 'selected' : ''}">
+            <div class="flex items-center justify-between">
+              <span class="text-2xl">${c.icon}</span>
+              <span class="w-4 h-4 rounded-full border border-white/40" style="background:#${c.colors.shirt.toString(16).padStart(6,'0')}"></span>
+            </div>
+            <div class="font-bold text-sm text-white mt-2">${c.name}</div>
+            <div class="text-[11px] text-amber-200/90 mt-0.5">${c.perk}</div>
+          </button>
+        `).join('');
+
+        charGrid.querySelectorAll('[data-char]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.characterId = btn.dataset.char;
+            sound.playSwitch();
+            buildCharacterMesh(state.characterId);
+            renderStudioChoices();
+            updateHUDLabels();
+          });
+        });
+
+        // Roads
+        const roadGrid = document.getElementById('road-grid');
+        roadGrid.innerHTML = ROADS.map(r => `
+          <button data-road="${r.id}" class="choice-card text-left p-3 rounded-2xl border border-white/15 bg-slate-800/55 ${state.roadId === r.id ? 'selected' : ''}">
+            <div class="flex items-center gap-2">
+              <span class="text-xl">${r.icon}</span>
+              <span class="font-bold text-sm text-white">${r.name}</span>
+              <span class="ml-auto w-3 h-3 rounded-sm" style="background:${r.accent}"></span>
+            </div>
+            <div class="text-[11px] text-slate-300 mt-1.5 leading-snug">${r.desc}</div>
+          </button>
+        `).join('');
+
+        roadGrid.querySelectorAll('[data-road]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.roadId = btn.dataset.road;
+            state.roadBrushStyle = btn.dataset.road;
+            sound.playSwitch();
+            generateWorld(state.biomeId, state.roadId);
+            renderStudioChoices();
+            updateHUDLabels();
+            updateRoadBrushUI();
+          });
+        });
+      }
+
+      function renderHotbar() {
+        const hotbar = document.getElementById('hotbar');
+        hotbar.innerHTML = HOTBAR_ITEMS.map((blockId, idx) => {
+          buildMaterialSet(blockId);
+          const src = previewCache[blockId];
+          const b = BLOCKS[blockId];
+          return `
+            <button data-slot="${idx}" class="hotbar-slot relative w-11 h-11 sm:w-12 sm:h-12 rounded-xl border border-white/15 bg-slate-900/70 flex flex-col items-center justify-center shrink-0 ${state.selectedSlot === idx ? 'active' : ''}" title="${b.name} (${idx + 1})">
+              <span class="absolute top-0.5 left-1 text-[9px] font-mono text-slate-400">${idx + 1}</span>
+              <img src="${src}" alt="${b.name}" class="w-7 h-7 rounded-sm shadow-sm" style="image-rendering: pixelated;" />
+              <span class="text-[9px] text-slate-200 leading-none mt-0.5 truncate max-w-[42px]">${b.name}</span>
+            </button>
+          `;
+        }).join('');
+
+        hotbar.querySelectorAll('[data-slot]').forEach(btn => {
+          btn.addEventListener('click', () => selectHotbarSlot(parseInt(btn.dataset.slot, 10)));
+        });
+      }
+
+      function updateCollapsedDockPill() {
+        const blockId = HOTBAR_ITEMS[state.selectedSlot] || 'GRASS';
+        buildMaterialSet(blockId);
+        const img = document.getElementById('collapsed-block-img');
+        const nameEl = document.getElementById('collapsed-block-name');
+        if (img && previewCache[blockId]) img.src = previewCache[blockId];
+        if (nameEl && BLOCKS[blockId]) nameEl.textContent = BLOCKS[blockId].name;
+      }
+
+      function setDockCollapsed(collapsed) {
+        state.dockCollapsed = collapsed;
+        const panel = document.getElementById('hud-bottom-panel');
+        const pill = document.getElementById('btn-expand-dock');
+        if (panel) panel.classList.toggle('hidden', collapsed);
+        if (pill) {
+          pill.classList.toggle('hidden', !collapsed);
+          pill.classList.toggle('flex', collapsed);
+        }
+        updateCollapsedDockPill();
+      }
+
+      function selectHotbarSlot(idx) {
+        state.selectedSlot = idx;
+        document.querySelectorAll('.hotbar-slot').forEach((el, i) => {
+          el.classList.toggle('active', i === idx);
+        });
+        updateCollapsedDockPill();
+        if (state.actionMode === 'mine') setActionMode('build');
+        else updateHeldItemVisual();
+      }
+
+      function setActionMode(mode) {
+        state.actionMode = mode;
+        document.querySelectorAll('.action-btn').forEach(btn => {
+          const active = btn.dataset.action === mode;
+          btn.classList.toggle('bg-sky-500', active);
+          btn.classList.toggle('text-white', active);
+          btn.classList.toggle('shadow', active);
+          btn.classList.toggle('text-slate-200', !active);
+        });
+        const roadBar = document.getElementById('road-brush-bar');
+        roadBar.classList.toggle('hidden', mode !== 'road');
+        roadBar.classList.toggle('flex', mode === 'road');
+        updateHeldItemVisual();
+      }
+
+      function updateRoadBrushUI() {
+        document.querySelectorAll('.road-style-btn').forEach(btn => {
+          const active = btn.dataset.roadStyle === state.roadBrushStyle;
+          btn.classList.toggle('bg-sky-500/40', active);
+          btn.classList.toggle('border-sky-400', active);
+          btn.classList.toggle('text-white', active);
+          btn.classList.toggle('bg-white/10', !active);
+          btn.classList.toggle('border-transparent', !active);
+        });
+      }
+
+      function toggleCameraMode() {
+        state.cameraMode = state.cameraMode === 'third' ? 'first' : 'third';
+        document.getElementById('btn-camera-mode').textContent = state.cameraMode === 'third' ? '🎥 第三人称' : '👁️ 第一人称';
+        updateCameraVisibility();
+        showToast(state.cameraMode === 'third' ? '已切换至第三人称视角' : '已切换至第一人称视角');
+      }
+
+      function cycleTimeMode() {
+        const order = ['day', 'sunset', 'night', 'auto'];
+        const next = order[(order.indexOf(state.timeMode) + 1) % order.length];
+        setTimeMode(next);
+      }
+
+      function toggleFlyMode() {
+        state.flyMode = !state.flyMode;
+        const btn = document.getElementById('btn-fly-mode');
+        btn.classList.toggle('bg-amber-500', state.flyMode);
+        btn.classList.toggle('text-white', state.flyMode);
+        document.getElementById('btn-touch-up').classList.toggle('hidden', !state.flyMode);
+        showToast(state.flyMode ? '🪽 飞行模式已开启 (空格上升 / Q下降)' : '已关闭飞行模式');
+      }
+
+      function toggleAutoWalk(forceState) {
+        state.autoWalk = forceState !== undefined ? forceState : !state.autoWalk;
+        const btn = document.getElementById('btn-autowalk');
+        btn.classList.toggle('bg-emerald-500', state.autoWalk);
+        btn.classList.toggle('text-white', state.autoWalk);
+        if (state.autoWalk) showToast('🚶 正在沿所选道路自动漫步观光...');
+      }
+
+      function openStudio(isOpen) {
+        state.studioOpen = isOpen;
+        document.getElementById('studio-modal').classList.toggle('hidden', !isOpen);
+        document.getElementById('hud-top-left').classList.toggle('hidden', isOpen);
+        document.getElementById('hud-top-right').classList.toggle('hidden', isOpen);
+        document.getElementById('hud-bottom').classList.toggle('hidden', isOpen);
+        if (state.started) {
+          document.getElementById('btn-close-studio').classList.remove('hidden');
+          document.getElementById('btn-start-game').innerHTML = '<span>✨ 应用并返回世界</span>';
+        }
+        updateCameraVisibility();
+      }
+
+      // Bind HUD Buttons
+      document.getElementById('btn-start-game').addEventListener('click', () => {
+        sound.init();
+        sound.playSwitch();
+        state.started = true;
+        openStudio(false);
+        showToast('欢迎进入方块纪元！点击方块即可挖掘、建造或铺路');
+      });
+
+      document.getElementById('btn-close-studio').addEventListener('click', () => openStudio(false));
+      document.getElementById('btn-open-studio').addEventListener('click', () => {
+        toggleAutoWalk(false);
+        openStudio(true);
+      });
+      document.getElementById('btn-camera-mode').addEventListener('click', toggleCameraMode);
+      document.getElementById('btn-time-mode').addEventListener('click', cycleTimeMode);
+      document.getElementById('btn-autowalk').addEventListener('click', () => toggleAutoWalk());
+      document.getElementById('btn-fly-mode').addEventListener('click', toggleFlyMode);
+      document.getElementById('btn-quick-build').addEventListener('click', quickBuildInFront);
+      document.getElementById('btn-undo').addEventListener('click', undoLastAction);
+      document.getElementById('btn-touch-build').addEventListener('pointerdown', (e) => { e.stopPropagation(); quickBuildInFront(); });
+      document.getElementById('btn-touch-undo').addEventListener('pointerdown', (e) => { e.stopPropagation(); undoLastAction(); });
+      document.getElementById('btn-collapse-dock').addEventListener('click', () => setDockCollapsed(true));
+      document.getElementById('btn-expand-dock').addEventListener('click', () => setDockCollapsed(false));
+
+      document.querySelectorAll('.action-btn').forEach(btn => {
+        btn.addEventListener('click', () => setActionMode(btn.dataset.action));
+      });
+      document.querySelectorAll('.road-style-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.roadBrushStyle = btn.dataset.roadStyle;
+          updateRoadBrushUI();
+          updateHeldItemVisual();
+        });
+      });
+
+      document.getElementById('btn-mute').addEventListener('click', (e) => {
+        sound.muted = !sound.muted;
+        e.currentTarget.textContent = sound.muted ? '🔇' : '🔊';
+        showToast(sound.muted ? '音效已静音' : '音效已开启');
+      });
+
+      document.getElementById('btn-reset-pos').addEventListener('click', () => {
+        spawnPlayerAtRoadStart();
+        sound.playSwitch();
+        showToast('🧭 已传送回当前道路起点');
+      });
+
+      const touchControls = document.getElementById('touch-controls');
+      if ('ontouchstart' in window) {
+        touchControls.classList.remove('hidden');
+        touchControls.classList.add('flex');
+      }
+      document.getElementById('btn-touch-toggle').addEventListener('click', () => {
+        const hidden = touchControls.classList.toggle('hidden');
+        touchControls.classList.toggle('flex', !hidden);
+      });
+
+      const activeTouchKeys = new Map(); // pointerId -> keyCode
+
+      function releaseTouchKey(pointerId) {
+        const code = activeTouchKeys.get(pointerId);
+        if (!code) return;
+        activeTouchKeys.delete(pointerId);
+        let stillHeld = false;
+        activeTouchKeys.forEach(v => { if (v === code) stillHeld = true; });
+        if (!stillHeld) state.keys[code] = false;
+      }
+
+      document.querySelectorAll('.touch-key').forEach(btn => {
+        const code = btn.dataset.key;
+        btn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          sound.init();
+          try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+          activeTouchKeys.set(e.pointerId, code);
+          state.keys[code] = true;
+          if (state.autoWalk) toggleAutoWalk(false);
+        });
+        btn.addEventListener('pointerup', (e) => { e.stopPropagation(); releaseTouchKey(e.pointerId); });
+        btn.addEventListener('pointercancel', (e) => { e.stopPropagation(); releaseTouchKey(e.pointerId); });
+        btn.addEventListener('lostpointercapture', (e) => { releaseTouchKey(e.pointerId); });
+      });
+
+      const jumpBtn = document.getElementById('btn-touch-jump');
+      jumpBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        sound.init();
+        try { jumpBtn.setPointerCapture(e.pointerId); } catch (_) {}
+        activeTouchKeys.set(e.pointerId, 'Space');
+        state.keys['Space'] = true;
+        if (player.onGround && !state.flyMode) {
+          const ch = CHARACTERS.find(c => c.id === state.characterId) || CHARACTERS[0];
+          player.vel.y = ch.jump;
+          player.onGround = false;
+          sound.playJump();
+        }
+      });
+      jumpBtn.addEventListener('pointerup', (e) => { e.stopPropagation(); releaseTouchKey(e.pointerId); });
+      jumpBtn.addEventListener('pointercancel', (e) => { e.stopPropagation(); releaseTouchKey(e.pointerId); });
+      jumpBtn.addEventListener('lostpointercapture', (e) => { releaseTouchKey(e.pointerId); });
+
+      const downBtn = document.getElementById('btn-touch-up');
+      downBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        try { downBtn.setPointerCapture(e.pointerId); } catch (_) {}
+        activeTouchKeys.set(e.pointerId, 'KeyQ');
+        state.keys['KeyQ'] = true;
+      });
+      downBtn.addEventListener('pointerup', (e) => { e.stopPropagation(); releaseTouchKey(e.pointerId); });
+      downBtn.addEventListener('pointercancel', (e) => { e.stopPropagation(); releaseTouchKey(e.pointerId); });
+      downBtn.addEventListener('lostpointercapture', (e) => { releaseTouchKey(e.pointerId); });
+
+      // Help Modal
+      const helpModal = document.getElementById('help-modal');
+      document.getElementById('btn-help').addEventListener('click', () => {
+        helpModal.classList.remove('hidden');
+        helpModal.classList.add('flex');
+      });
+      const closeHelp = () => { helpModal.classList.add('hidden'); helpModal.classList.remove('flex'); };
+      document.getElementById('btn-close-help').addEventListener('click', closeHelp);
+      document.getElementById('btn-help-ok').addEventListener('click', closeHelp);
+
+      // ============================================================
+      // 16. MAIN ANIMATION LOOP & RESIZE
+      // ============================================================
+      let prevTime = performance.now();
+      let fpsFrames = 0, fpsAccum = 0;
+      let minimapTick = 0;
+      let previewOrbit = 0;
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+        const dt = Math.min(0.05, (now - prevTime) / 1000);
+        prevTime = now;
+
+        if (sound.stepCooldown > 0) sound.stepCooldown -= dt;
+
+        // FPS counter
+        fpsFrames++;
+        fpsAccum += dt;
+        if (fpsAccum >= 0.5) {
+          document.getElementById('hud-fps').textContent = `${Math.round(fpsFrames / fpsAccum)} FPS`;
+          fpsFrames = 0;
+          fpsAccum = 0;
+        }
+
+        // Auto day/night cycle
+        if (state.timeMode === 'auto') {
+          state.timeAngle += dt * 0.14;
+          applyLighting();
+        }
+
+        // Clouds drift
+        cloudGroup.children.forEach(c => {
+          c.position.x += c.userData.speed * dt;
+          if (c.position.x > 52) c.position.x = -52;
+        });
+
+        // Ambient Biome Particles
+        if (ambientParticles) {
+          const posArr = ambientParticles.geometry.attributes.position.array;
+          const pType = ambientParticles.userData.type;
+          for (let i = 0; i < posArr.length; i += 3) {
+            if (pType === 'snow' || pType === 'petal') {
+              posArr[i]     += Math.sin(now * 0.001 + i) * 0.45 * dt;
+              posArr[i + 1] -= (pType === 'snow' ? 1.6 : 1.1) * dt;
+              if (posArr[i + 1] < 2) posArr[i + 1] = 20;
+            } else {
+              posArr[i]     += Math.sin(now * 0.0008 + i) * 0.6 * dt;
+              posArr[i + 1] += Math.cos(now * 0.0012 + i) * 0.35 * dt;
+            }
+          }
+          ambientParticles.geometry.attributes.position.needsUpdate = true;
+        }
+
+        // Block burst debris
+        for (let i = burstParticles.length - 1; i >= 0; i--) {
+          const p = burstParticles[i];
+          p.life -= dt;
+          if (p.life <= 0) {
+            scene.remove(p.mesh);
+            burstParticles.splice(i, 1);
+          } else {
+            p.vy -= 14 * dt;
+            p.mesh.position.x += p.vx * dt;
+            p.mesh.position.y += p.vy * dt;
+            p.mesh.position.z += p.vz * dt;
+            p.mesh.rotation.x += 6 * dt;
+            p.mesh.rotation.y += 5 * dt;
+            p.mesh.scale.setScalar(Math.max(0.01, p.life * 1.8));
+          }
+        }
+
+        // Studio Live Background Camera Orbit vs Active Gameplay
+        if (state.studioOpen) {
+          ghostBuildGroup.visible = false;
+          previewOrbit += dt * 0.22;
+          camera.position.set(
+            Math.cos(previewOrbit) * 26,
+            18 + Math.sin(previewOrbit * 0.7) * 2.5,
+            Math.sin(previewOrbit) * 26
+          );
+          camera.lookAt(0, 6, 0);
+        } else {
+          updatePlayer(dt);
+          if (state.cameraMode === 'first') updateHoverTarget();
+          const frontTarget = getFrontBuildTarget();
+          if (frontTarget) {
+            ghostBuildGroup.position.set(frontTarget.x, frontTarget.y, frontTarget.z);
+            ghostBuildGroup.visible = true;
+          } else {
+            ghostBuildGroup.visible = false;
+          }
+          minimapTick += dt;
+          if (minimapTick >= 0.12) {
+            updateMinimapPlayer();
+            minimapTick = 0;
+          }
+        }
+
+        renderer.render(scene, camera);
+      }
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      // ============================================================
+      // 17. INITIALIZE ON LOAD
+      // ============================================================
+      window.addEventListener('load', () => {
+        renderHotbar();
+        renderStudioChoices();
+        buildCharacterMesh(state.characterId);
+        generateWorld(state.biomeId, state.roadId);
+        updateHUDLabels();
+        updateRoadBrushUI();
+        updateCollapsedDockPill();
+        requestAnimationFrame(animate);
+      });
+    })();
+  </script>
+</body>
+</html>
